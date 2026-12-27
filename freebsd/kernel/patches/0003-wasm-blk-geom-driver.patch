@@ -1,0 +1,12 @@
+SPDX-License-Identifier: BSD-2-Clause
+Copyright (C) 2026 Almanack LLC
+
+Subject: wasm: wire clean-room GEOM block driver (wasm_blk.c)
+
+--- a/sys/conf/files.wasm
++++ b/sys/conf/files.wasm
+@@ -38,3 +38,4 @@
+ wasm/wasm/uio_machdep.c		standard
+ wasm/wasm/vm_machdep.c		standard
+ wasm/wasm/wasi.c		standard
++wasm/wasm/wasm_blk.c		standard

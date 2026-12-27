@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# License files of crates published without one, from the crate's own
+# repository at the commit it was published from. nshclosure.py --upstream
+# DIR re-checks each row offline against DIR/<repo>.git (a bare clone of
+# that commit, fetched once): the commit must be the one the crate's
+# .cargo_vcs_info.json names (basis vcs_info), or, for a crate that names
+# none, a tagged commit whose tree holds every file of the crate (basis
+# tag); every file of the .crate but cargo's generated ones must equal the
+# tree's blob at path_in_vcs; the license file is read from the tree at the
+# listed blob and ships. A crate with no license file in its tree has no
+# row and stays vetoed.
+#
+# name	version	repository	repo	commit	basis	path_in_vcs	license files (path=git blob)
+alloc-stdlib	0.3.0	https://github.com/dropbox/rust-alloc-no-stdlib	rust-alloc-no-stdlib	0a81fd6928ea3b33c8cd484aa4575d50ffb98012	vcs_info	alloc-stdlib	LICENSE=cd496ba72eb37e83a44958358d1f89a8a28cbc15
+ratex-font	0.1.15	https://github.com/erweixin/RaTeX	RaTeX	7d9f9a39218914bead8ffdf39b79028a01d12c22	vcs_info	crates/ratex-font	LICENSE=92b4ec405e868c81051b3b659ce676fa366380ff
+ratex-layout	0.1.15	https://github.com/erweixin/RaTeX	RaTeX	7d9f9a39218914bead8ffdf39b79028a01d12c22	vcs_info	crates/ratex-layout	LICENSE=92b4ec405e868c81051b3b659ce676fa366380ff
+ratex-lexer	0.1.15	https://github.com/erweixin/RaTeX	RaTeX	7d9f9a39218914bead8ffdf39b79028a01d12c22	vcs_info	crates/ratex-lexer	LICENSE=92b4ec405e868c81051b3b659ce676fa366380ff
+ratex-parser	0.1.15	https://github.com/erweixin/RaTeX	RaTeX	7d9f9a39218914bead8ffdf39b79028a01d12c22	vcs_info	crates/ratex-parser	LICENSE=92b4ec405e868c81051b3b659ce676fa366380ff
+ratex-types	0.1.15	https://github.com/erweixin/RaTeX	RaTeX	7d9f9a39218914bead8ffdf39b79028a01d12c22	vcs_info	crates/ratex-types	LICENSE=92b4ec405e868c81051b3b659ce676fa366380ff
+rust-i18n-support	4.2.4	https://github.com/longbridge/rust-i18n	rust-i18n	5f3ea5ba03395f2f2908e3587e01788cfdfd3555	vcs_info	crates/support	LICENSE=b276fc5af9586ff23f664513917341f41960a33e
+taffy	0.16.0	https://github.com/DioxusLabs/taffy	taffy	497de49c200daee81a18ce627bec98d5340ae57a	vcs_info		LICENSE=f6b3d8f95569d0dfca076b6b24901b2a4a89aca8
+wuff	0.2.10	https://github.com/nicoburns/wuff	wuff	0bb77cb3448100b8f560abf796014c8b85d75e23	vcs_info	wuff	LICENSE=b463808a81e185c35bc4a63c3b1da4ae54c6f5f4
+rust-i18n-macro	4.2.4	https://github.com/longbridge/rust-i18n	rust-i18n	5f3ea5ba03395f2f2908e3587e01788cfdfd3555	vcs_info	crates/macro	LICENSE=b276fc5af9586ff23f664513917341f41960a33e

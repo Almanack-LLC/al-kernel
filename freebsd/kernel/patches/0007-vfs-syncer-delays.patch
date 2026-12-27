@@ -1,0 +1,69 @@
+SPDX-License-Identifier: BSD-2-Clause
+Copyright (C) 2026 Almanack LLC
+
+Subject: vfs: let the machine code set the syncer's delays at boot
+
+--- a/sys/kern/vfs_subr.c
++++ b/sys/kern/vfs_subr.c
+@@ -287,6 +287,8 @@
+ #define SYNCER_MAXDELAY		32
+ static int syncer_maxdelay = SYNCER_MAXDELAY;	/* maximum delay time */
+ static int syncdelay = 30;		/* max time to delay syncing data */
++SYSCTL_INT(_kern, OID_AUTO, syncdelay, CTLFLAG_RD, &syncdelay, 0,
++    "Time between lazy syncs of a file system (in seconds)");
+ static int filedelay = 30;		/* time to delay syncing files */
+ SYSCTL_INT(_kern, OID_AUTO, filedelay, CTLFLAG_RW, &filedelay, 0,
+     "Time to delay syncing files (in seconds)");
+@@ -296,6 +298,34 @@
+ static int metadelay = 28;		/* time to delay syncing metadata */
+ SYSCTL_INT(_kern, OID_AUTO, metadelay, CTLFLAG_RW, &metadelay, 0,
+     "Time to delay syncing metadata (in seconds)");
++
++/*
++ * Set the delays, before the syncer starts: work it has queued keeps its slot.
++ * Each is from 1 to syncer_maxdelay - 2 seconds.
++ */
++void
++vfs_syncer_set_delays(const struct vfs_syncer_delays *d)
++{
++
++	KASSERT(MIN(MIN(d->lazy, d->file), MIN(d->dir, d->meta)) >= 1 &&
++	    MAX(MAX(d->lazy, d->file), MAX(d->dir, d->meta)) <=
++	    SYNCER_MAXDELAY - 2, ("%s: bad delays", __func__));
++	syncdelay = d->lazy;
++	filedelay = d->file;
++	dirdelay = d->dir;
++	metadelay = d->meta;
++}
++
++void
++vfs_syncer_get_delays(struct vfs_syncer_delays *d)
++{
++
++	d->lazy = syncdelay;
++	d->file = filedelay;
++	d->dir = dirdelay;
++	d->meta = metadelay;
++}
++
+ static int rushjob;		/* number of slots to run ASAP */
+ static int stat_rush_requests;	/* number of times I/O speeded up */
+ SYSCTL_INT(_debug, OID_AUTO, rush_requests, CTLFLAG_RW, &stat_rush_requests, 0,
+--- a/sys/sys/mount.h
++++ b/sys/sys/mount.h
+@@ -1075,6 +1075,15 @@
+ void	vfs_netexport_release(struct netexport *);
+ void	vfs_allocate_syncvnode(struct mount *);
+ void	vfs_deallocate_syncvnode(struct mount *);
++/* Seconds the syncer waits: per mount, for file data, directories, the rest. */
++struct vfs_syncer_delays {
++	int	lazy;
++	int	file;
++	int	dir;
++	int	meta;
++};
++void	vfs_syncer_set_delays(const struct vfs_syncer_delays *);
++void	vfs_syncer_get_delays(struct vfs_syncer_delays *);
+ int	vfs_donmount(struct thread *td, uint64_t fsflags,
+ 	    struct uio *fsoptions);
+ void	vfs_getnewfsid(struct mount *);

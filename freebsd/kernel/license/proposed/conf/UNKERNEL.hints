@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# Static hints (config(8) "hints"). kern/subr_physmem.c's ram_identify()
+# adds a ram device under nexus unless this hint disables it; ram_attach()
+# would claim physical memory as bus resources, and the wasm nexus keeps no
+# resource manager for them.
+hint.ram.0.disabled="1"

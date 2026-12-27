@@ -1,0 +1,40 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# netup: bring wn0 up for the host's NetStack, which hands out a fixed
+# address: the guest 10.0.2.15/24, the gateway 10.0.2.2, DNS 10.0.2.3.
+# /etc is an empty mount point in the root, so a tmpfs is mounted there
+# for resolv.conf, and for a services(5) with the ports fetch(1) looks up
+# by name (without it an https:// URL has no default port), and for the
+# root's CA bundle (/usr/share/certs/cert.pem, Mozilla's roots of the
+# pinned tree) at OpenSSL's default /etc/ssl/cert.pem: without it https://
+# URLs fail verification. The root has no cp(1), so fetch(1) copies it
+# (file://). Run again, it changes nothing that is already set.
+# (No DHCP: the kernel has no bpf(4), which dhclient(8) needs.)
+set -u
+ADDR=${NETUP_ADDR:-10.0.2.15/24}
+GW=${NETUP_GW:-10.0.2.2}
+DNS=${NETUP_DNS:-10.0.2.3}
+
+die() { echo "netup: $*" >&2; exit 1; }
+
+/sbin/ifconfig wn0 >/dev/null 2>&1 || die "no wn0: the host started without a network"
+case "$(/sbin/mount)" in
+*" on /etc ("*) ;;
+*) /sbin/mount -t tmpfs tmpfs /etc || die "cannot mount a tmpfs on /etc" ;;
+esac
+echo "nameserver $DNS" > /etc/resolv.conf || die "cannot write /etc/resolv.conf"
+printf 'ftp\t\t21/tcp\nhttp\t\t80/tcp\t\twww\nhttps\t\t443/tcp\n' > /etc/services || die "cannot write /etc/services"
+/sbin/ifconfig wn0 inet "$ADDR" up || die "cannot configure wn0"
+/sbin/route -q change default "$GW" >/dev/null 2>&1 || /sbin/route -q add default "$GW" || die "cannot add the default route"
+CA="none (https:// URLs will fail verification)"
+if [ -s /etc/ssl/cert.pem ]; then
+	CA=/etc/ssl/cert.pem
+elif /bin/mkdir -p /etc/ssl && /usr/bin/fetch -q -o /etc/ssl/cert.pem.new file:///usr/share/certs/cert.pem 2>/dev/null &&
+	[ -s /etc/ssl/cert.pem.new ] && /bin/mv /etc/ssl/cert.pem.new /etc/ssl/cert.pem; then
+	CA=/etc/ssl/cert.pem
+else
+	/bin/rm -f /etc/ssl/cert.pem.new
+fi
+echo "netup: wn0 $ADDR, gateway $GW, DNS $DNS, CA bundle $CA"

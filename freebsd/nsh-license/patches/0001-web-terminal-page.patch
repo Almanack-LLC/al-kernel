@@ -1,0 +1,431 @@
+From: al-kernel release tooling
+Subject: [PATCH] web: a Terminal-only published runtime (terminal-page)
+
+NSH 0.9.0 (24aaed6) links every part of nsh/base, Shader (naga) and the
+standard modules zlib and crypto into nsh-browser.wasm, whatever the app
+uses. A part's code, and the crates only it needs, are left out only when
+the app's package prunes them; their crates are linked into the runtime
+all the same. This makes the parts features of nsh-platform-web:
+
+- part-* features mirror nsh-base's (editor, emoji-picker, highlight,
+  math, plot, rich-editor, term, and a new text-view); base_parts! exports
+  nsh_part_* only for the parts compiled in, still checked against
+  nsh_base::parts::ALL at compile time.
+- nsh-base: text-view (TextView, and markdown, html5ever and
+  markup5ever_rcdom with it) is a feature, in default and required by
+  editor, rich-editor and math. TextView's part styles stay (DataTable
+  uses them).
+- shader-glsl: Shader's compiler and GLSL ES translation (naga) are a
+  feature; without it nsh_feature_shader is not exported.
+- browser enables all-parts and shader-glsl: published-page is as before.
+- terminal-page: browser-core, base-full, part-term, linkable and the page
+  layout; no other part, no Shader, no zlib or crypto module.
+
+Each changed file says so in its first line (Apache-2.0, 4(b)).
+Cargo.lock is unchanged.
+---
+ crates/nsh-base/Cargo.toml            | 18 ++++++++------
+ crates/nsh-base/src/lib.rs            | 29 +++++++++++++---------
+ crates/nsh-base/src/text_view/mod.rs  | 15 +++++++++++-
+ crates/nsh-platform-web/Cargo.toml    | 24 +++++++++++++++---
+ crates/nsh-platform-web/src/lib.rs    | 46 ++++++++++++++++++++---------------
+ crates/nsh-platform-web/src/shader.rs |  8 +++++-
+ 6 files changed, 97 insertions(+), 43 deletions(-)
+
+diff --git a/crates/nsh-base/Cargo.toml b/crates/nsh-base/Cargo.toml
+index 01f0ede..35c11fd 100644
+--- a/crates/nsh-base/Cargo.toml
++++ b/crates/nsh-base/Cargo.toml
+@@ -1,3 +1,4 @@
++# Modified by al-kernel on 2026-12-21 (patches/0001-web-terminal-page.patch): the parts of nsh/base, Shader and the standard modules made features, for a Terminal-only runtime (terminal-page).
+ [package]
+ name = "nsh-base"
+ description = "Behavior and infrastructure foundations of NSH apps' UI (`nsh/base`), unstyled: navigation, safe areas, dialogs, the keyboard and the status bar."
+@@ -12,11 +13,14 @@ repository.workspace = true
+ workspace = true
+ 
+ [features]
+-default = ["editor", "highlight", "plot", "rich-editor", "term"]
++default = ["editor", "highlight", "plot", "rich-editor", "term", "text-view"]
++# `TextView` (Markdown and HTML documents) and what parses them. Off, the
++# runtime has no TextView (al-kernel: a Terminal-only runtime).
++text-view = ["dep:markdown", "dep:html5ever", "dep:markup5ever_rcdom"]
+ # `Editor` and `DiffView`, which draws with the Editor's text measure.
+-editor = ["dep:ropey", "dep:imara-diff", "dep:unicode-linebreak", "dep:regex-cursor", "dep:regex-syntax"]
++editor = ["text-view", "dep:ropey", "dep:imara-diff", "dep:unicode-linebreak", "dep:regex-cursor", "dep:regex-syntax"]
+ # `RichEditor` and its schema, session and plugin classes.
+-rich-editor = []
++rich-editor = ["text-view"]
+ # `Terminal` and its emulator on `vte` (pure Rust, no C).
+ term = ["dep:vte"]
+ # The charts: `nsh/base/plot`.
+@@ -33,7 +37,7 @@ web-gates = []
+ # `TextView`'s formulas typeset natively (RaTeX), with the KaTeX fonts
+ # embedded (about 230 kB); without it a formula shows as its TeX, or as the
+ # app's `renderMath`.
+-math = ["dep:ratex-parser", "dep:ratex-layout", "dep:ratex-types", "dep:ratex-font", "dep:skrifa", "dep:zstd"]
++math = ["text-view", "dep:ratex-parser", "dep:ratex-layout", "dep:ratex-types", "dep:ratex-font", "dep:skrifa", "dep:zstd"]
+ 
+ [dependencies]
+ zstd = { workspace = true, optional = true }
+@@ -42,9 +46,9 @@ chrono.workspace = true
+ rustc-hash.workspace = true
+ serde_json.workspace = true
+ serde.workspace = true
+-markdown.workspace = true
+-html5ever.workspace = true
+-markup5ever_rcdom.workspace = true
++markdown = { workspace = true, optional = true }
++html5ever = { workspace = true, optional = true }
++markup5ever_rcdom = { workspace = true, optional = true }
+ regex.workspace = true
+ regex-cursor = { workspace = true, optional = true }
+ regex-syntax = { workspace = true, optional = true }
+diff --git a/crates/nsh-base/src/lib.rs b/crates/nsh-base/src/lib.rs
+index 1be7696..ce457ca 100644
+--- a/crates/nsh-base/src/lib.rs
++++ b/crates/nsh-base/src/lib.rs
+@@ -1,3 +1,4 @@
++// Modified by al-kernel on 2026-12-21 (patches/0001-web-terminal-page.patch): the parts of nsh/base, Shader and the standard modules made features, for a Terminal-only runtime (terminal-page).
+ //! `nsh/base`: the behavior and infrastructure foundation of NSH apps' UI,
+ //! written in Rust, with no look of its own (as `gpui-base` is GPUI Kit's):
+ //! controls (`Button`, a link (`Link`), `Checkbox`, avatars (`Avatar`, `AvatarGroup`), a carousel (`Carousel` and its parts), a color picker: `ColorPicker` and its parts, `NumberInput`, `Radio` in a
+@@ -43,6 +44,7 @@ mod keys;
+ mod link;
+ mod link_hint;
+ mod listbox;
++#[cfg(feature = "text-view")]
+ mod mdast_tree;
+ mod menu;
+ mod menu_button;
+@@ -251,15 +253,7 @@ pub use crate::{
+         table_header, table_row,
+     },
+     tabs::{Tab, TabElement, TabEvent, TabProps, Tabs, TabsElement, TabsProps, tab, tabs},
+-    text_view::{
+-        CodeHighlighter, MarkdownExtension, MarkdownOptions, MarkdownPlugin, MarkdownPlugins,
+-        TextSelectionFormat, TextSelectionOptions, TextView, TextViewApi, TextViewClasses,
+-        TextViewCodeAction, TextViewCodeActionEvent, TextViewContextMenuSelectEvent,
+-        TextViewElement, TextViewEvent, TextViewImageContext, TextViewImageLink,
+-        TextViewLinkPressEvent, TextViewLinks, TextViewMath, TextViewMenuItem, TextViewPart,
+-        TextViewParts, TextViewProps, TextViewSelectionEvent, TextViewStyles,
+-        TextViewTaskPressEvent, text_view,
+-    },
++    text_view::{TextViewClasses, TextViewPart, TextViewParts, TextViewStyles},
+     theme::{DEFAULT_THEME, Theme, ThemeError, theme, theme_overrides, tokens_of},
+     time_field::{
+         HourCycle, TimeField, TimeFieldElement, TimeFieldEvent, TimeFieldProps,
+@@ -283,6 +277,14 @@ pub use crate::{
+     tooltip::{Tooltip, TooltipElement, TooltipEvent, TooltipProps, tooltip},
+     tree::{Tree, TreeApi, TreeElement, TreeEntry, TreeEvent, TreeItem, TreeProps, tree},
+ };
++#[cfg(feature = "text-view")]
++pub use crate::text_view::{
++    CodeHighlighter, MarkdownExtension, MarkdownOptions, MarkdownPlugin, MarkdownPlugins,
++    TextSelectionFormat, TextSelectionOptions, TextView, TextViewApi, TextViewCodeAction,
++    TextViewCodeActionEvent, TextViewContextMenuSelectEvent, TextViewElement, TextViewEvent,
++    TextViewImageContext, TextViewImageLink, TextViewLinkPressEvent, TextViewLinks, TextViewMath,
++    TextViewMenuItem, TextViewProps, TextViewSelectionEvent, TextViewTaskPressEvent, text_view,
++};
+ #[cfg(feature = "editor")]
+ pub use crate::{
+     diff::{
+@@ -353,9 +355,11 @@ pub mod parts {
+         MenuButton, MenuItem, MenuSeparator, NumberInput, OtpInput, Pagination, Popover, Progress,
+         Radio, RadioGroup, ResizablePanel, ResizablePanelGroup, Scrollbar, Select, Sheet, Slider,
+         SplitView, Submenu, Switch, Tab, Table, TableBody, TableCaption, TableCell, TableFooter,
+-        TableHead, TableHeader, TableRow, Tabs, TextView, TimeField, TitleBar, Toast, ToastStack,
++        TableHead, TableHeader, TableRow, Tabs, TimeField, TitleBar, Toast, ToastStack,
+         Toggle, ToggleGroup, Toolbar, ToolbarGroup, ToolbarSeparator, Tooltip, Tree,
+     };
++    #[cfg(feature = "text-view")]
++    use crate::TextView;
+     #[cfg(feature = "editor")]
+     use crate::{DiffView, Editor};
+ 
+@@ -378,6 +382,7 @@ pub mod parts {
+         ("carousel", carousel),
+         ("tree", tree),
+         ("fields", fields),
++        #[cfg(feature = "text-view")]
+         ("text_view", text_view),
+         #[cfg(feature = "editor")]
+         ("editor", editor),
+@@ -528,6 +533,7 @@ pub mod parts {
+     }
+ 
+     /// `TextView`: Markdown and HTML documents.
++    #[cfg(feature = "text-view")]
+     pub fn text_view(registry: &mut Registry) {
+         registry.register::<TextView>().module::<TextView>();
+         // The window of `promptForUpdate`, which shows the notes in a
+@@ -874,6 +880,7 @@ pub const COMPONENT_PARTS: &[(&str, &str)] = &[
+     ("Tree", "tree"),
+     ("NumberInput", "fields"),
+     ("OtpInput", "fields"),
++    #[cfg(feature = "text-view")]
+     ("TextView", "text_view"),
+     #[cfg(feature = "editor")]
+     ("Editor", "editor"),
+@@ -959,7 +966,7 @@ mod web_gates {
+     carousel => nsh_part_carousel,
+     tree => nsh_part_tree,
+     fields => nsh_part_fields,
+-    text_view => nsh_part_text_view,
++    #[cfg(feature = "text-view")] text_view => nsh_part_text_view,
+     #[cfg(feature = "editor")] editor => nsh_part_editor,
+     #[cfg(feature = "editor")] diff => nsh_part_diff,
+     #[cfg(feature = "rich-editor")] rich_editor => nsh_part_rich_editor,
+diff --git a/crates/nsh-base/src/text_view/mod.rs b/crates/nsh-base/src/text_view/mod.rs
+index d3dbebb..059125f 100644
+--- a/crates/nsh-base/src/text_view/mod.rs
++++ b/crates/nsh-base/src/text_view/mod.rs
+@@ -1,19 +1,31 @@
++// Modified by al-kernel on 2026-12-21 (patches/0001-web-terminal-page.patch): the parts of nsh/base, Shader and the standard modules made features, for a Terminal-only runtime (terminal-page).
+ //! `TextView`: a document of Markdown, HTML or the app's own blocks,
+ //! shown with the primitives (texts, views, images), styled by the app
+ //! part by part.
+ 
++#[cfg(feature = "text-view")]
+ mod common;
++#[cfg(feature = "text-view")]
+ pub mod document;
++#[cfg(feature = "text-view")]
+ mod extension;
++#[cfg(feature = "text-view")]
+ mod formula;
++#[cfg(feature = "text-view")]
+ pub(crate) mod highlight;
++#[cfg(feature = "text-view")]
+ mod html;
++#[cfg(feature = "text-view")]
+ mod markdown;
+ #[cfg(feature = "math")]
++#[cfg(feature = "text-view")]
+ mod math;
+ mod parts;
++#[cfg(feature = "text-view")]
+ mod selection;
++#[cfg(feature = "text-view")]
+ mod tex_text;
++#[cfg(feature = "text-view")]
+ mod view;
+ 
+ /// Makes formulas typeset in a web runtime: the gate of its side module
+@@ -22,6 +34,8 @@ mod view;
+ #[doc(hidden)]
+ pub use self::formula::install as install_math;
+ pub(crate) use self::parts::{merge_styles, state_part_style};
++pub use self::parts::{PartStyle, TextViewClasses, TextViewPart, TextViewParts, TextViewStyles};
++#[cfg(feature = "text-view")]
+ pub use self::{
+     document::{
+         Alert, Block, CodeBlock, ColumnAlign, CustomNode, Document, Footnote, Image, ImageLength,
+@@ -32,7 +46,6 @@ pub use self::{
+         ParseContext, Parser, mdast,
+     },
+     markdown::MarkdownStream,
+-    parts::{PartStyle, TextViewClasses, TextViewPart, TextViewParts, TextViewStyles},
+     selection::{TextSelectionFormat, TextSelectionOptions},
+     view::{
+         CodeHighlighter, TextView, TextViewApi, TextViewCodeAction, TextViewCodeActionEvent,
+diff --git a/crates/nsh-platform-web/Cargo.toml b/crates/nsh-platform-web/Cargo.toml
+index 47f8779..72c1689 100644
+--- a/crates/nsh-platform-web/Cargo.toml
++++ b/crates/nsh-platform-web/Cargo.toml
+@@ -1,3 +1,4 @@
++# Modified by al-kernel on 2026-12-21 (patches/0001-web-terminal-page.patch): the parts of nsh/base, Shader and the standard modules made features, for a Terminal-only runtime (terminal-page).
+ [package]
+ name = "nsh-platform-web"
+ description = "WebAssembly backend: runs NSH apps in a browser page, rendering to the DOM, and publishes them as static sites."
+@@ -24,7 +25,20 @@ rust-parts = ["nsh-base/web-gates"]
+ # TSX apps, evaluated by the browser's JavaScript engine, with every base and
+ # standard module. Without `browser-core` the module runs a Rust app only
+ # (`nsh_start_rust`, `rust_app!`).
+-browser = ["browser-core", "base-full", "std-zlib", "std-crypto"]
++browser = ["browser-core", "base-full", "all-parts", "shader-glsl", "std-zlib", "std-crypto"]
++# The parts of `nsh/base` this runtime has (each exports `nsh_part_*`
++# with `base-full`): `browser` has them all.
++all-parts = ["part-editor", "part-emoji-picker", "part-highlight", "part-math", "part-plot", "part-rich-editor", "part-term", "part-text-view"]
++part-editor = ["nsh-base/editor"]
++part-emoji-picker = ["nsh-base/emoji-picker"]
++part-highlight = ["nsh-base/highlight"]
++part-math = ["nsh-base/math", "part-text-view"]
++part-plot = ["nsh-base/plot"]
++part-rich-editor = ["nsh-base/rich-editor"]
++part-term = ["nsh-base/term"]
++part-text-view = ["nsh-base/text-view"]
++# `Shader` and its GLSL ES translation (naga).
++shader-glsl = ["nsh-core/glsl"]
+ # The browser host with core base components; used by the lite runtime.
+ browser-core = ["nsh-engine/browser", "dep:url"]
+ # Ownership fixtures for actual-Wasm bridge tests, never used by packaging.
+@@ -43,6 +57,10 @@ compiler = ["browser", "dep:nsh-bundler"]
+ linkable = []
+ # The prebuilt runtime for TSX pages. Rust apps can also construct their own cores.
+ published-page = ["browser", "linkable", "nsh-core/web-page-layout"]
++# al-kernel: the prebuilt runtime for a TSX page whose app uses only the
++# core of `nsh` and `nsh/base`'s Terminal: published-page without the other
++# parts of `nsh/base`, `Shader` and the standard modules zlib and crypto.
++terminal-page = ["browser-core", "base-full", "part-term", "linkable", "nsh-core/web-page-layout"]
+ # The development host's (`nsh-dev.wasm`): development bundles with hot
+ # module replacement, and the model of the app that `nsh test --target web`
+ # asks about (`nsh_testing::agent`).
+@@ -58,9 +76,9 @@ crate-type = ["cdylib", "rlib"]
+ # `imagesize-gate`: `imagesize` comes from the gate `nsh_feature_imagesize`.
+ # `fs-gate`: `fs/promises` comes from the gate `nsh_std_fs`.
+ # `audio-gate`: `Sound` and `AudioPlayer` come from `nsh_feature_audio`.
+-nsh-core = { workspace = true, features = ["glsl", "woff-gate", "url-host", "imagesize-gate", "fs-gate", "audio-gate"] }
++nsh-core = { workspace = true, features = ["woff-gate", "url-host", "imagesize-gate", "fs-gate", "audio-gate"] }
+ nsh-engine.workspace = true
+-nsh-base = { workspace = true, features = ["editor", "emoji-picker", "highlight", "math", "plot", "rich-editor", "term"] }
++nsh-base.workspace = true
+ nsh-bundler = { workspace = true, optional = true }
+ serde_json.workspace = true
+ sha2 = { workspace = true, optional = true }
+diff --git a/crates/nsh-platform-web/src/lib.rs b/crates/nsh-platform-web/src/lib.rs
+index 255e619..8b77747 100644
+--- a/crates/nsh-platform-web/src/lib.rs
++++ b/crates/nsh-platform-web/src/lib.rs
+@@ -1,3 +1,4 @@
++// Modified by al-kernel on 2026-12-21 (patches/0001-web-terminal-page.patch): the parts of nsh/base, Shader and the standard modules made features, for a Terminal-only runtime (terminal-page).
+ //! WebAssembly backend for nsh: runs an app in a browser page and renders
+ //! it to the DOM: apps published with `nsh package --target web`, the web
+ //! development host and the website's live demos. `platform.os` is `"web"`;
+@@ -269,14 +270,21 @@ thread_local! {
+ /// gate is never registered, and an app importing one of its exports fails
+ /// to link ("does not provide an export named …").
+ macro_rules! base_parts {
+-    ($($name:ident => $export:ident),* $(,)?) => {
++    ($($(#[$m:meta])* $name:ident => $export:ident),* $(,)?) => {
++        // A part under `#[cfg]` is in the runtime with its feature
++        // (`part-*`), as in `nsh_base::parts::ALL` with nsh-base's.
+         #[cfg(feature = "base-full")]
+-        const _: () = assert!(
+-            covers_every_part(&[$(stringify!($name)),*]),
+-            "base_parts! must list every part of nsh_base::parts::ALL",
+-        );
++        const _: () = {
++            let mut n = 0;
++            $( $(#[$m])* {
++                assert!(has_part(stringify!($name)), "base_parts! names a part nsh_base::parts::ALL does not have");
++                n += 1;
++            } )*
++            assert!(n == nsh_base::parts::ALL.len(), "base_parts! must list every part of nsh_base::parts::ALL");
++        };
+         $(
+         /// Adds this part of `nsh/base` to the apps started from now on.
++        $(#[$m])*
+         #[cfg(feature = "base-full")]
+         #[unsafe(no_mangle)]
+         pub extern "C" fn $export() {
+@@ -292,9 +300,9 @@ macro_rules! base_parts {
+     };
+ }
+ 
+-/// Whether `names` are exactly the parts of [`nsh_base::parts::ALL`].
++/// Whether `name` is a part of [`nsh_base::parts::ALL`].
+ #[cfg(feature = "base-full")]
+-const fn covers_every_part(names: &[&str]) -> bool {
++const fn has_part(name: &str) -> bool {
+     const fn same(a: &str, b: &str) -> bool {
+         let (a, b) = (a.as_bytes(), b.as_bytes());
+         if a.len() != b.len() {
+@@ -310,23 +318,14 @@ const fn covers_every_part(names: &[&str]) -> bool {
+         true
+     }
+     let all = nsh_base::parts::ALL;
+-    if names.len() != all.len() {
+-        return false;
+-    }
+     let mut i = 0;
+     while i < all.len() {
+-        let mut j = 0;
+-        let mut found = false;
+-        while j < names.len() {
+-            found |= same(all[i].0, names[j]);
+-            j += 1;
+-        }
+-        if !found {
+-            return false;
++        if same(all[i].0, name) {
++            return true;
+         }
+         i += 1;
+     }
+-    true
++    false
+ }
+ 
+ base_parts!(
+@@ -339,25 +338,32 @@ base_parts!(
+     toast => nsh_part_toast,
+     pickers => nsh_part_pickers,
+     color_picker => nsh_part_color_picker,
++    #[cfg(feature = "part-emoji-picker")]
+     emoji_picker => nsh_part_emoji_picker,
+     carousel => nsh_part_carousel,
+     tree => nsh_part_tree,
+     fields => nsh_part_fields,
++    #[cfg(feature = "part-text-view")]
+     text_view => nsh_part_text_view,
++    #[cfg(feature = "part-editor")]
+     editor => nsh_part_editor,
++    #[cfg(feature = "part-editor")]
+     diff => nsh_part_diff,
++    #[cfg(feature = "part-rich-editor")]
+     rich_editor => nsh_part_rich_editor,
+     data_table => nsh_part_data_table,
+     table => nsh_part_table,
+     dock => nsh_part_dock,
+     resizable => nsh_part_resizable,
++    #[cfg(feature = "part-plot")]
+     plot => nsh_part_plot,
++    #[cfg(feature = "part-term")]
+     term => nsh_part_term,
+ );
+ 
+ /// Makes `TextView`'s formulas typeset: no app imports this. A published
+ /// runtime keeps it in a side module the page loads for the first formula.
+-#[cfg(feature = "base-full")]
++#[cfg(all(feature = "base-full", feature = "part-math"))]
+ #[unsafe(no_mangle)]
+ pub extern "C" fn nsh_feature_math() {
+     nsh_base::text_view::install_math();
+diff --git a/crates/nsh-platform-web/src/shader.rs b/crates/nsh-platform-web/src/shader.rs
+index 9a2b0a8..7e36de4 100644
+--- a/crates/nsh-platform-web/src/shader.rs
++++ b/crates/nsh-platform-web/src/shader.rs
+@@ -1,3 +1,4 @@
++// Modified by al-kernel on 2026-12-21 (patches/0001-web-terminal-page.patch): the parts of nsh/base, Shader and the standard modules made features, for a Terminal-only runtime (terminal-page).
+ //! Shader views on the web: the layer a view shows ([`MountItem::Shader`])
+ //! as `nsh.js` draws it with WebGL 2, the program translated to GLSL ES
+ //! 3.00 by the core ([`Shader::glsl_es`]).
+@@ -5,7 +6,10 @@
+ //! [`MountItem::Shader`]: nsh_core::MountItem::Shader
+ //! [`Shader::glsl_es`]: nsh_core::shader::Shader::glsl_es
+ 
+-use nsh_core::shader::{ShaderLayer, ShaderRole, SlotKind};
++use nsh_core::shader::ShaderLayer;
++#[cfg(feature = "shader-glsl")]
++use nsh_core::shader::{ShaderRole, SlotKind};
++#[cfg(feature = "shader-glsl")]
+ use serde_json::{Value, json};
+ 
+ /// What encodes a shader view's layer ([`encode`]).
+@@ -21,6 +25,7 @@ thread_local! {
+ /// Links shaders: the core's compiler of their sources and their
+ /// translation to GLSL ES. The page calls it, as every gate the module
+ /// exports.
++#[cfg(feature = "shader-glsl")]
+ #[unsafe(no_mangle)]
+ pub(crate) extern "C" fn nsh_feature_shader() {
+     // `black_box`: each slot only ever holds these functions, so without it
+@@ -115,6 +120,7 @@ pub(crate) fn gate_ran() -> Vec<nsh_core::MountItem> {
+ /// and whether it is paused, its role (0 a fill, 1 an effect, 2 a
+ /// transition, 3 a screen effect, 4 a screen transition), its overflow in
+ /// points and its progress.
++#[cfg(feature = "shader-glsl")]
+ fn encode(layer: Option<&ShaderLayer>) -> String {
+     let Some(layer) = layer else {
+         return "null".into();

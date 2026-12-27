@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# Reviewed license rules for kclosure.py, for files of the kernel closure
+# that carry no notice of their own; the same format as
+# ../../root/licenses.tsv. Evidence paths are prefixed with their tree:
+# stage: (the staged kernel source), armuser: (the pinned tarball, patched),
+# rustlib: (the pinned rust-src), kdir: (freebsd/kernel). A file no rule
+# covers stays UNREVIEWED and vetoes the closure.
+#
+# type       component: a component's license file covers its unlabelled
+#            files; freebsd-default: FreeBSD's COPYRIGHT covers unlabelled
+#            files of upstream FreeBSD (and of files the port modified, and
+#            byte copies of upstream files, judged by the upstream path)
+#            outside sys/contrib, never another file the port added; build.sh: a
+#            file freebsd/kernel/build.sh writes itself
+# glob       fnmatch over the path kclosure.py reports
+#
+# type	glob	license	evidence	note
+component	armuser:crates/*	MIT	armuser:LICENSE,armuser:Cargo.toml	armuser's LICENSE (MIT, Ryo Kishida) and the workspace's license = "MIT"; crates/core inherits it (license.workspace = true). The generated encoding table carries its own BSD-3-Clause notice (THIRD-PARTY-NOTICES)
+component	armuser:include/*	MIT	armuser:LICENSE,armuser:Cargo.toml	as above, for the C headers armuser_glue.c includes
+component	sys/wasm/include/armuser_compat/armuser/*	MIT	armuser:LICENSE	the staged copies of armuser's include/armuser headers (verified byte-identical)
+component	sys/contrib/ck/include/gcc/ck_f_pr.h	BSD-2-Clause	lic:evidence/ck/LICENSE,lic:evidence/ck/feature.sh	ck's generated feature list (only #define CK_F_PR_* lines); ck's LICENSE, BSD-2-Clause for ck (Samy Al Bahra, AppNexus), covers it. Its other parts (ck_hp.c Apache-2.0, ck_pr_rtm Intel) are not in this closure. Pinned in evidence/SOURCES.tsv
+freebsd-default	sys/*	BSD-2-Clause	stage:COPYRIGHT	FreeBSD's COPYRIGHT: "The compilation of software known as FreeBSD is distributed under the following terms"
+build.sh	sys/wasm/include/armuser_compat/std*.h	MIT	kdir:build.sh	the one-line #include shims build.sh writes with printf (step 4); build.sh is MIT

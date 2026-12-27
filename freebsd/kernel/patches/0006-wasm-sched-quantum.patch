@@ -1,0 +1,47 @@
+SPDX-License-Identifier: BSD-2-Clause
+Copyright (C) 2026 Almanack LLC
+
+Subject: wasm: a 24 ms ULE quantum, so a woken shell does not wait a 94 ms slice
+
+--- a/sys/wasm/wasm/clock.c
++++ b/sys/wasm/wasm/clock.c
+@@ -15,6 +15,7 @@
+ #include <sys/clock.h>
+ #include <sys/kernel.h>
+ #include <sys/module.h>
++#include <sys/sysctl.h>
+ #include <sys/timeet.h>
+ #include <sys/timetc.h>
+ 
+@@ -189,3 +190,31 @@
+ };
+ 
+ DRIVER_MODULE(wasmrtc, nexus, wasmrtc_driver, 0, 0);
++
++/*
++ * ULE's timeshare slice defaults to about 94 ms (12 stathz ticks). This
++ * guest has one CPU, and its interactive shell echoes through a user
++ * process (sh's libedit), so a shell woken by a key can wait most of a
++ * slice behind a CPU-bound process, such as a busy shell loop. Use a
++ * quantum of about 24 ms instead. The tunable
++ * machdep.wasm_sched_quantum_us overrides it; 0 keeps ULE's default.
++ */
++#define	WASM_SCHED_QUANTUM_US	24000
++
++static void
++wasm_sched_quantum(void *arg __unused)
++{
++	char name[] = "kern.sched.ule.quantum";
++	int us;
++
++	us = WASM_SCHED_QUANTUM_US;
++	TUNABLE_INT_FETCH("machdep.wasm_sched_quantum_us", &us);
++	if (us <= 0)
++		return;
++	if (kernel_sysctlbyname(curthread, name, NULL, NULL, &us, sizeof(us),
++	    NULL, 0) != 0)
++		printf("wasm: cannot set %s to %d us\n", name, us);
++}
++/* After sched_initticks() (SI_SUB_CLOCKS, SI_ORDER_THIRD) sets the default. */
++SYSINIT(wasm_sched_quantum, SI_SUB_CLOCKS, SI_ORDER_ANY, wasm_sched_quantum,
++    NULL);

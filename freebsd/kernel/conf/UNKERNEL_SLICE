@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (C) 2026 Almanack LLC
+#
+# UNKERNEL_SLICE -- Minimal GPL-free FreeBSD/Wasm kernel configuration for
+# the First Runnable Slice (freebsd/p0/port-provenance.md).
+#
+# Boots from _start through initwasm() and mi_startup(), exercises real
+# kernel thread creation and switching, initializes armuser-core in the same
+# module, and progresses to root mount. No host block/net/gpu/sound/virtio/
+# vsock drivers, no initrd WASI FS imports, no snapshots/parking, no ZSTDIO.
+
+cpu		WASM
+ident		UNKERNEL_SLICE
+hints		"UNKERNEL.hints"
+
+makeoptions	DEBUG=-g
+makeoptions	WITH_CTF=0
+makeoptions	MODULES_OVERRIDE=""
+
+options 	SCHED_ULE
+options 	PREEMPTION
+options 	TMPFS
+options 	PSEUDOFS
+options 	MD_ROOT
+options 	MD_ROOT_MEM
+options 	MD_ROOT_FSTYPE=\"tarfs\"
+options 	MD_ROOT_READONLY
+options 	TARFS
+options 	FFS
+options 	COMPAT_FREEBSD15
+options 	SYSVSHM
+options 	SYSVMSG
+options 	SYSVSEM
+options 	_KPOSIX_PRIORITY_SCHEDULING
+options 	INET
+options 	CC_CUBIC
+device		loop
+device		ether
+device		md

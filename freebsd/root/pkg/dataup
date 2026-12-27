@@ -1,0 +1,27 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# dataup: mount the host's data disk (wd0) read-write on /data.
+# The disk is checked with fsck_ffs -p first, which also repairs what an
+# interrupted session left. A disk that fails is left untouched, and the shell
+# runs without /data. Nothing is ever formatted here: the hosts make a new
+# disk from the template (freebsd/root/build.sh datadisk), whose inode blocks
+# are all initialized and which has no soft updates, as this kernel needs for
+# fsck_ffs -p to repair it after a stop.
+# noatime: reading a file writes nothing.
+# Run again, it changes nothing that is already mounted.
+set -u
+DEV=${DATAUP_DEV:-/dev/wd0}
+
+die() { echo "dataup: $*" >&2; exit 1; }
+
+[ -c "$DEV" ] || die "no $DEV: the host started without a data disk"
+case "$(/sbin/mount)" in
+*" on /data ("*) exit 0 ;;
+esac
+/sbin/fsck_ffs -p "$DEV" >/dev/null 2>&1 ||
+	die "$DEV has no clean file system: left untouched (fsck_ffs -y $DEV may repair it)"
+/sbin/mount -t ufs -o noatime "$DEV" /data || die "cannot mount $DEV on /data"
+/bin/mkdir -p /data/home || die "cannot create /data/home"
+echo "dataup: $DEV on /data"

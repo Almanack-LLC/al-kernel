@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# The license text the interactive root's notices carry for its CA bundle,
+# /usr/share/certs/cert.pem (secure/caroot/trusted/*.pem, MPL-2.0), copied
+# verbatim (build.sh checks each sha256). Downloaded 2026-12-26.
+# file	url	sha256
+MPL-2.0.txt	https://www.mozilla.org/media/MPL/2.0/index.txt	3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04

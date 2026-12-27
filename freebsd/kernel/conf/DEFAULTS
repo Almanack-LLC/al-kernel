@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# Read by config(8) before the kernel configuration file: what every
+# FreeBSD/wasm kernel has. The configuration file names no machine.
+machine		wasm	wasm64
+
+options 	INTRNG		# the interrupt framework subr_bus.c is built with
+options 	NETLINK		# netlink(4): netlink_domain.c and the NETLINK paths
+options 	LINK_WASM	# link_wasm.c is the kernel linker, not link_elf.c

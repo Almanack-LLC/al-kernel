@@ -1,0 +1,89 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# fbsd-pkg: install programs of this project's package set onto the data
+# disk. The set is versioned with the root: /usr/share/fbsd-pkg/MANIFEST.tsv
+# (read-only, part of the pinned root) names each package's file and sha256.
+# A download whose sha256 differs is removed and nothing is installed.
+#
+#   fbsd-pkg list          (each program's licenses are in the manifest)
+#   fbsd-pkg install NAME...
+#   fbsd-pkg installed
+#
+# FBSD_PKG_REPO is the base URL of the set (default http://10.0.2.2/pkg);
+# FBSD_PKG_PREFIX where programs go (default /data/usr/local).
+set -u
+MANIFEST=/usr/share/fbsd-pkg/MANIFEST.tsv
+REPO=${FBSD_PKG_REPO:-http://10.0.2.2/pkg}
+PREFIX=${FBSD_PKG_PREFIX:-/data/usr/local}
+TAB=$(printf '\t')
+
+die() { echo "fbsd-pkg: $*" >&2; exit 1; }
+
+# Each manifest row: name version file sha256 bytes license.
+rows() {
+	while IFS="$TAB" read -r name version file sum bytes license; do
+		case $name in ''|'#'*) continue ;; esac
+		echo "$name$TAB$version$TAB$file$TAB$sum$TAB$bytes$TAB$license"
+	done < "$MANIFEST"
+}
+
+need_prefix() {
+	[ -d /data ] && [ -w /data/. ] || die "the data disk is not mounted read-write on /data"
+	/bin/mkdir -p "$PREFIX/bin" "$PREFIX/share/fbsd-pkg" || die "cannot create $PREFIX"
+}
+
+# fetch FILE SHA256 DEST: download, check, move into place (0555).
+get() {
+	tmp="$PREFIX/share/fbsd-pkg/.part.$$"
+	/bin/rm -f "$tmp"
+	/usr/bin/fetch -q -o "$tmp" "$REPO/$1" || { /bin/rm -f "$tmp"; die "cannot fetch $REPO/$1"; }
+	got=$(/sbin/sha256 -q "$tmp") || { /bin/rm -f "$tmp"; die "cannot hash $1"; }
+	if [ "$got" != "$2" ]; then
+		/bin/rm -f "$tmp"
+		die "$1: sha256 $got, the manifest says $2; not installed"
+	fi
+	/bin/chmod "$4" "$tmp" && /bin/mv -f "$tmp" "$3" || { /bin/rm -f "$tmp"; die "cannot install $3"; }
+}
+
+[ -r "$MANIFEST" ] || die "no manifest at $MANIFEST"
+cmd=${1:-list}
+[ $# -gt 0 ] && shift
+case $cmd in
+list)
+	rows | while IFS="$TAB" read -r name version file sum bytes license; do
+		[ "$name" = NOTICES ] && continue
+		echo "$name $version ($bytes bytes)"
+	done ;;
+installed)
+	[ -r "$PREFIX/share/fbsd-pkg/installed.tsv" ] && while IFS="$TAB" read -r name version sum; do
+		echo "$name $version"
+	done < "$PREFIX/share/fbsd-pkg/installed.tsv" ;;
+install)
+	[ $# -gt 0 ] || die "usage: fbsd-pkg install NAME..."
+	need_prefix
+	for want in "$@"; do
+		case $want in *[!a-z0-9_-]*|'') die "bad package name: $want" ;; esac
+		line=$(rows | while IFS="$TAB" read -r name rest; do [ "$name" = "$want" ] && echo "$rest"; done)
+		[ -n "$line" ] || die "no package $want in the manifest"
+		IFS="$TAB" read -r version file sum bytes license <<EOF
+$line
+EOF
+		case $file in */*|.*|'') die "bad file name in the manifest: $file" ;; esac
+		get "$file" "$sum" "$PREFIX/bin/$want" 0555
+		# The set's notices, once per install (checked like a program).
+		nline=$(rows | while IFS="$TAB" read -r name rest; do [ "$name" = NOTICES ] && echo "$rest"; done)
+		if [ -n "$nline" ]; then
+			IFS="$TAB" read -r nv nfile nsum nbytes nlic <<EOF
+$nline
+EOF
+			n="$PREFIX/share/fbsd-pkg/NOTICES.txt"
+			[ -f "$n" ] && [ "$(/sbin/sha256 -q "$n")" = "$nsum" ] || get "$nfile" "$nsum" "$n" 0444
+		fi
+		echo "$want$TAB$version$TAB$sum" >> "$PREFIX/share/fbsd-pkg/installed.tsv"
+		echo "fbsd-pkg: installed $want $version in $PREFIX/bin"
+	done ;;
+*)
+	die "usage: fbsd-pkg list | installed | install NAME..." ;;
+esac

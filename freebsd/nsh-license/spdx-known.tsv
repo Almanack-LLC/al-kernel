@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# SPDX identifiers nshclosure.py recognizes without allowing them: they may
+# appear in a license expression only as an OR alternative that is not
+# shipped under. Any identifier in neither this file nor an allowlist is
+# unknown, and vetoes wherever it stands, an OR included. type gpl marks
+# the GPL family: never elected, and vetoing outside an OR it is dropped
+# from.
+#
+# type	token
+gpl	GPL-1.0-only
+gpl	GPL-1.0-or-later
+gpl	GPL-2.0-only
+gpl	GPL-2.0-or-later
+gpl	GPL-3.0-only
+gpl	GPL-3.0-or-later
+gpl	LGPL-2.0-only
+gpl	LGPL-2.0-or-later
+gpl	LGPL-2.1-only
+gpl	LGPL-2.1-or-later
+gpl	LGPL-3.0-only
+gpl	LGPL-3.0-or-later
+gpl	AGPL-1.0-only
+gpl	AGPL-1.0-or-later
+gpl	AGPL-3.0-only
+gpl	AGPL-3.0-or-later
+gpl	GPL-1.0
+gpl	GPL-1.0+
+gpl	GPL-2.0
+gpl	GPL-2.0+
+gpl	GPL-3.0
+gpl	GPL-3.0+
+gpl	LGPL-2.0
+gpl	LGPL-2.0+
+gpl	LGPL-2.1
+gpl	LGPL-2.1+
+gpl	LGPL-3.0
+gpl	LGPL-3.0+
+gpl	AGPL-1.0
+gpl	AGPL-3.0
+other	Unlicense
+other	BSL-1.0
+other	MPL-2.0
+other	OFL-1.1
+other	Unicode-DFS-2016

@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# Machine options for FreeBSD/wasm, for config(8): option name, then the
+# header it is defined in. Options sys/conf/options already maps (NETLINK)
+# are not repeated. config(8) treats each "cpu" line as an option, and stops
+# with "unknown option" if no options file maps it.
+WASM		opt_global.h	# the cpu name of sys/wasm/conf/UNKERNEL_SLICE
+INTRNG		opt_global.h	# kern/subr_bus.c, kern/kern_kexec.c, sys/intr.h
+LINK_WASM	opt_global.h	# sys/conf/files: kern/link_elf.c is "optional !link_wasm"

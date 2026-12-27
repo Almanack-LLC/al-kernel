@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# Licenses the kernel gate allows for named files alone, not for the
+# closure: kernel-allow.tsv stays without them. A row passes its file only if
+# the file's SPDX expression is exactly the one reviewed and the file holds
+# the required notice verbatim (kclosure.py, SCOPED_NOTICES); the gate then
+# copies that notice into notices.txt. Any other file with the token vetoes.
+#
+# Beerware: SPDX "Beerware" (https://spdx.org/licenses/Beerware.html), whose
+# only condition is to retain the notice. Approved 2026-12-21 for these eight
+# upstream FreeBSD files (a9067a5), which the 2026-12-21 gate vetoed.
+#
+# token	path	expression	notice	note
+Beerware	sys/dev/led/led.c	Beerware	beerware-42	upstream FreeBSD, Poul-Henning Kamp
+Beerware	sys/dev/md/md.c	(Beerware AND BSD-3-Clause)	beerware-42	upstream FreeBSD, modified by the port (header unchanged); its BSD-3-Clause part is allowlisted
+Beerware	sys/kern/kern_tc.c	Beerware	beerware-42	upstream FreeBSD, Poul-Henning Kamp
+Beerware	sys/kern/subr_disk.c	Beerware	beerware-42	upstream FreeBSD, Poul-Henning Kamp
+Beerware	sys/sys/disk.h	Beerware	beerware-42	upstream FreeBSD, Poul-Henning Kamp
+Beerware	sys/sys/smp.h	Beerware	beerware-42	upstream FreeBSD, Poul-Henning Kamp
+Beerware	sys/sys/timepps.h	Beerware	beerware-42	upstream FreeBSD, Poul-Henning Kamp
+Beerware	sys/sys/timetc.h	Beerware	beerware-42	upstream FreeBSD, Poul-Henning Kamp

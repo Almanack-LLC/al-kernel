@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# The release gate's allowlist for closure.py --allow. A file's license
+# expression passes only if it is made of the operators AND, OR and WITH,
+# parentheses, and tokens listed here; any other token (an unknown or
+# misspelt SPDX identifier, a lower-case operator, UNREVIEWED, MISSING, a
+# GPL-family notice) vetoes the file. OR is not a choice here: every
+# operand must be listed. Nothing is allowed by default.
+#
+# type      license: an SPDX license identifier (or a LicenseRef- of
+#           licenses.tsv); exception: may only follow WITH; notice: a
+#           class closure.py gives a file with no SPDX line from the text
+#           of its notice (closure.py, notice()), reported apart from SPDX
+#           tokens so a reviewer can reject a class alone
+# token     exactly as closure.py reports it
+# obligation what shipping a binary that contains it asks for
+#
+# type	token	obligation	note
+license	0BSD	none
+license	BSD-1-Clause	reproduce the notice
+license	BSD-2-Clause	reproduce the notice
+license	BSD-3-Clause	reproduce the notice; no endorsement
+license	BSD-4-Clause	reproduce the notice; advertising clause	the advertising clause applies to materials that mention the software
+license	BSD-4.3TAHOE	reproduce the notice
+license	ISC	reproduce the notice
+license	MIT	reproduce the notice
+license	MIT-CMU	reproduce the notice
+license	RSA-MD	reproduce the notice; identify as derived from RSA MD	libmd (init)
+license	Apache-2.0	NOTICE file, license text, state changes	with LLVM-exception (compiler-rt), and plain for OpenSSL (fetch; it has no NOTICE file)
+license	LicenseRef-public-domain	none	licenses.tsv component rule (tzcode)
+exception	LLVM-exception	none beyond Apache-2.0's, waived for compiled forms
+notice	Apache-2.0(no SPDX)	NOTICE file, license text, state changes	"Licensed under the Apache License 2.0" with no SPDX line (OpenSSL 3's form); the plain Apache-2.0 class, without LLVM-exception
+notice	BSD-2-Clause(no SPDX)	reproduce the notice	text has the BSD redistribution clause, no endorsement or advertising clause
+notice	BSD-3-Clause(no SPDX)	reproduce the notice; no endorsement	text has the BSD endorsement clause
+notice	BSD-4-Clause(no SPDX)	reproduce the notice; advertising clause	text has the advertising clause
+notice	ISC-style(no SPDX)	reproduce the notice	"permission to use, copy, modify, and distribute this software for any purpose"
+notice	HPND-style(no SPDX)	reproduce the notice	the same grant "and its documentation" (gdtoa, msgcat)
+notice	MIT-style(no SPDX)	reproduce the notice	"permission is hereby granted, free of charge" (ncurses, clang's arm_neon.h)
+notice	public-domain(no SPDX)	none	the text says "public domain"; the weakest class

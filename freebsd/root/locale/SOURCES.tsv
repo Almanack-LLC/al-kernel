@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# Third-party license texts the interactive root's notices carry for
+# /usr/share/locale/C.UTF-8/LC_CTYPE, copied verbatim (build.sh checks each
+# sha256). The LC_CTYPE is made by share/ctypedef/Makefile's localedef rule
+# from share/ctypedef/C.UTF-8.src (FreeBSD's tools/tools/locale output from
+# CLDR 48.2), tools/tools/locale/etc/final-maps/map.UTF-8 (Unicode-3.0) and
+# .../widths.txt (FreeBSD's getwidths.c over utf8proc 2.11.3, whose width data
+# utf8proc's data/Makefile derives from the Unicode Character Database
+# 17.0.0, published under the Unicode License v3).
+# file	url	sha256
+cldr-48.2-LICENSE	https://raw.githubusercontent.com/unicode-org/cldr/release-48-2/LICENSE	b49d0e9f8ead51ca8b7df6fec89cc3ae6809198b4b9d43c74216da0118f23f5b
+utf8proc-2.11.3-LICENSE.md	https://raw.githubusercontent.com/JuliaStrings/utf8proc/v2.11.3/LICENSE.md	3b510150d34f248a221bb88e1d811238d6c6c18b51231822c42974c39bb07256

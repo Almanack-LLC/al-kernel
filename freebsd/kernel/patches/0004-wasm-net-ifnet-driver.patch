@@ -1,0 +1,12 @@
+SPDX-License-Identifier: BSD-2-Clause
+Copyright (C) 2026 Almanack LLC
+
+Subject: wasm: wire clean-room Ethernet ifnet driver (wasm_net.c)
+
+--- a/sys/conf/files.wasm
++++ b/sys/conf/files.wasm
+@@ -39,3 +39,4 @@
+ wasm/wasm/vm_machdep.c		standard
+ wasm/wasm/wasi.c		standard
+ wasm/wasm/wasm_blk.c		standard
++wasm/wasm/wasm_net.c		standard

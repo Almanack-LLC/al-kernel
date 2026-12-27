@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# Reviews of the files the port (stass/freebsd-src-wasm 6fb6d50) adds over
+# upstream FreeBSD a9067a5 and the kernel links, read against the closest
+# upstream files (../../p0/port-provenance.md, "Notices to review").
+# kclosure.py passes an added file only with a "keep" verdict for its exact
+# git blob; a byte copy of an upstream file needs no row.
+#
+# verdict   keep: no upstream code copied beyond what the file's own notice
+#           covers; restore-notice: copied code whose upstream notice is
+#           missing; rewrite: copied code to replace; unreviewed
+#
+# path	blob	verdict	upstream	note
+sys/wasm/include/atomic.h	aa3385315b2e0582eeec270b02469e9a93092918	keep	sys/arm64/include/atomic.h	reviewed 2026-12-21 against every sys/*/include/atomic.h at a9067a5; closest arm64 (158/249 lines), then riscv (117). Of the 41 lines shared with arm64 alone, 36 are type-name aliases (atomic_add_char -> atomic_add_8 ...): the atomic(9) names for LP64, 129 of 135 also in arm64 but in a different order (longest run in common order: 1 line; riscv's independent table has 93 of them); the other 5 are macro signatures (static __inline uint##t##_t). Longest common run of any lines: 5, braces and fences. Interface, not arm64's expression; Sedov's notice stands. Supersedes an earlier restore-notice verdict that assumed arm64's order
+sys/wasm/wasm/vm_machdep.c	2b8f3a3dabc2e010ad3d5547b94fe4a7492c289e	restore-notice	sys/arm64/arm64/vm_machdep.c	says itself it is adapted from arm64's vm_machdep.c; closest arm64 (76/117 lines; runs of 19 and 12; 12 lines arm64's alone: cpu_set_syscall_retval, cpu_set_upcall, cpu_fork register setup). The gate passes it only when the staged file holds arm64's notice block (Andrew Turner 2014, BSD-2-Clause text) in order: proposed/restore-vm_machdep-notice.patch, comment-only (CODE and DATA unchanged in kernel64 and kernel32)
+sys/wasm/wasm/pmap.c	dcf2cf69d0cf78ab587973e9d23119b6e1b437cf	keep	sys/riscv/riscv/pmap.c	derived from the upstream file; every upstream copyright line and the same license text are kept
+sys/wasm/wasm/exec_machdep.c	34018764d95334027808aba87dab39cfc9bd5cf1	keep	sys/arm64/arm64/exec_machdep.c	derived from the upstream file; every upstream copyright line and the same license text are kept
+sys/wasm/wasm/elf_machdep.c	7ba357c1bed601f7bca9e323b582ca03e7c553ef	keep	sys/arm64/arm64/elf_machdep.c	derived from the upstream file; every upstream copyright line and the same license text are kept
+sys/wasm/wasm/busdma_machdep.c	7d59f0a755d4e9a36e6925f6f624d203ebaac80e	keep	sys/arm64/arm64/busdma_machdep.c	derived from the upstream file; every upstream copyright line and the same license text are kept
+sys/wasm/include/pmap.h	ccbe7e6e3d46b29bdb9d8be58f54a0fb7190e7ef	keep	sys/riscv/include/pmap.h	derived from the upstream file; every upstream copyright line and the same license text are kept
+sys/wasm/include/vmparam.h	5bd10f6bcfd93afd0925c2467dfd08f453e24876	keep	sys/riscv/include/vmparam.h	derived from the upstream file; every upstream copyright line and the same license text are kept
+sys/wasm/include/bus_dma_impl.h	65dad400d9cc814fab0c6270664fab6cd0635233	keep	sys/arm64/include/bus_dma_impl.h	derived from the upstream file; every upstream copyright line and the same license text are kept
+sys/wasm/include/pte.h	9d11cd53fb7ad5b5e02b724d869b08963ae538e7	keep	sys/riscv/include/pte.h	derived from the upstream file; every upstream copyright line and the same license text are kept
+sys/wasm/include/counter.h	751a1fbdca88da8917fb93c098c7fec39bdf2801	keep	sys/arm64/include/counter.h	derived from the upstream file; every upstream copyright line and the same license text are kept
+sys/wasm/include/dump.h	cdd9ee430eeaa8decaab00319650332b649722e3	keep	sys/riscv/include/dump.h	derived from the upstream file; every upstream copyright line and the same license text are kept
+sys/wasm/wasm/ptrace_machdep.c	2361753d68e4ef1d5271e8b42138e6495f58f608	keep	sys/arm64/arm64/ptrace_machdep.c	derived from the upstream file; every upstream copyright line and the same license text are kept
+sys/wasm/include/kdb.h	19916d192f5c5234142e1128cea1e7e7118204a9	keep	sys/arm64/include/kdb.h	derived from the upstream file; every upstream copyright line and the same license text are kept
+sys/wasm/wasm/sys_machdep.c	7bbfb31222daece4bb431d22784e7416f04de2be	keep	sys/arm64/arm64/sys_machdep.c	derived from the upstream file; every upstream copyright line and the same license text are kept
+sys/wasm/include/kexec.h	b4020f973392356b39acb86f2a78924c3eef1e27	keep	sys/riscv/include/kexec.h	derived from the upstream file; every upstream copyright line and the same license text are kept
+sys/wasm/wasm/machdep.c	4ff7e232fb1c81e872bbaba14b16dc31f1a96393	keep	sys/riscv/riscv/machdep.c	no upstream code copied: 4 distinctive lines: the cpu_startup memory printf and a static_kenv buffer, idiom of every port's machdep.c
+sys/wasm/include/cpu.h	ade1968e81af3944ecbac60e554cf579f4d7af33	keep	sys/arm64/include/cpu.h	no upstream code copied: 3 one-line accessor macros (TRAPF_PC, cpu_getstack, cpu_setstack) fixed by the arm64 trapframe layout, and 2 MI prototypes
+sys/wasm/include/md_var.h	a16ed1c1c868ec550d379cbd37e5c99866a3f705	keep	sys/arm64/include/md_var.h	no upstream code copied: 3 extern declarations of elf_hwcap2..4
+sys/wasm/include/pmc_mdep.h	74c178392559e2879bcddd2ee4046587cab093f1	keep	sys/arm64/include/pmc_mdep.h	no upstream code copied: 2 one-line macros reading the arm64 trapframe
+sys/wasm/wasm/link_wasm.c	017a8c2704b2b0e44fe54171b8b2640730f052ed	keep	sys/kern/link_elf.c	no upstream code copied: 3 lines: a NULL test, a flag set and a prototype of the linker interface
+sys/wasm/wasm/uaccess.c	aedcfd590455bbcaf2f5465d8d02233b7f0cfbc1	keep	sys/i386/i386/copyout.c	no upstream code copied: the shared lines are the copyin/fueword/suword signatures sys/systm.h declares; the bodies differ
+sys/wasm/wasm/nexus.c	4109f04b2a3094db803dcde760c3b4321c100e98	keep	sys/arm64/arm64/nexus.c	no upstream code copied: newbus boilerplate (DEVMETHOD table, probe/attach of nexus), common to every port
+sys/wasm/include/pcpu.h	3785efffdb5c34e32cf64b4a7b86c35b45436a36	keep	sys/riscv/include/pcpu.h	no upstream code copied: PCPU_* accessor macros, the MI pcpu interface
+sys/wasm/include/pcb.h	df6b171ea4c477286638cdf9e41b8f8bc7b45d9f	keep	sys/riscv/include/pcb.h	no upstream code copied: one prototype (savectx)
+sys/wasm/wasm/console.c	0beab2a441b759ddeddd87793424e1df5cce5b3c	keep	sys/dev/virtio/console/virtio_console.c	no upstream code copied: one ttydisc_getc loop line, the tty(4) interface
+sys/wasm/wasm/clock.c	7c6eba346142027f98d782d3daab98d869f6816f	keep	sys/arm/arm/generic_timer.c	no upstream code copied: one parameter line of the eventtimer interface
+sys/wasm/include/wasm.h	cff90751f6fda1796cc9ff7464cd53b268a72809	keep	sys/net/if_var.h	no upstream code copied: one #ifdef line
+sys/wasm/wasm/multi3.c	dc4e9b8e22f68a0224a6e6a718aee327a4dbc254	keep	-	read: an original 64x64 multiply from 32-bit halves; not compiler-rt's
+sys/wasm/include/ifunc.h	ca6e1264e6e9e5d06dd5c89ede76fe30da4792ed	keep	-	read: defines __NO_IFUNC only; nothing of arm's ifunc.h
+sys/sys/kpark.h	35226cb9360677c9d7df709b6d34c54f8c8ea7a7	keep	-	read: comments and an #include of machine/kpark.h (staged from clean_src/kpark_noop.h); no 6-word run shared with unkernel's GPL park-point patches
+sys/wasm/wasm/stubs.c	43ed7dba07803f3e232bb7ba03c189bcea79c6c2	keep	-	no line found in upstream sys/
+sys/wasm/wasm/sigtramp.c	71d804084ef8f1f488c9cc25a36f12b4c6282998	keep	-	no line found in upstream sys/
+sys/wasm/wasm/locore.c	5bb1e6336a8a3468da83f8b96e9d7a8bcf96afac	keep	-	no line found in upstream sys/
+sys/wasm/wasm/genassym.c	39ff58eba8bfb90415c2ee84ea2c615ed386ca59	keep	-	only shared lines are ASSYM idiom
+sys/wasm/wasm/genassym-nm.sh	03addd7a40ece2fc38f48d3c76726c68485f6d60	keep	-	no line found in upstream sys/
+sys/wasm/wasm/build_id.S	907e66d8a81f79a77647b323db8ca745777ef004	keep	-	no line found in upstream sys/
+sys/wasm/wasm/autoconf.c	f802770c556d97bcafae113abed7139dd6d633e3	keep	-	SYSINIT lines common to every port
+sys/wasm/include/proc.h	3fe4397490e27bf19d9c142e42548b74bdcd1d28	keep	-	no distinctive line
+sys/wasm/include/frame.h	c008ec26c72104a3dfc017d59eb995a3c65c8c14	keep	-	no distinctive line
+sys/wasm/include/cpufunc.h	bc97037b697240fda5f2958c70c094424aacd358	keep	-	no distinctive line
+sys/conf/options.wasm	0a55bbc9ba3ee9ccb122eeabe4311522865eff62	unreviewed	-	the port's file has no license notice. Replaced by license/proposed/conf/options.wasm (MIT, written here from config(8) and the build's uses; config outputs byte-identical); the gate expects it staged from freebsd/kernel/conf/
+sys/wasm/conf/DEFAULTS	66a2ad9a42474a668134e98a844db31798779b4c	unreviewed	-	the port's file has no license notice. Replaced by license/proposed/conf/DEFAULTS (MIT, written here from config(8) and the build's uses; config outputs byte-identical); the gate expects it staged from freebsd/kernel/conf/
+sys/wasm/conf/UNKERNEL.hints	30c4505c534d2718f8a5e814c5b9d1cb3120984a	unreviewed	-	the port's file has no license notice. Replaced by license/proposed/conf/UNKERNEL.hints (MIT, written here from config(8) and the build's uses; config outputs byte-identical); the gate expects it staged from freebsd/kernel/conf/

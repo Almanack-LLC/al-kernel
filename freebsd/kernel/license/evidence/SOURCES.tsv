@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# Third-party files kept here verbatim as license evidence (kclosure.py,
+# evidence prefix "lic:"), and the files each one covers. The gate uses an
+# evidence file only if its git blob is the one below, and applies a rule
+# citing it only to a covered file whose blob is the one below.
+#
+# kind	path	git blob	provenance
+evidence	evidence/ck/LICENSE	73b0eeb10a5a625c69d26d452f04fc091308c4a8	Concurrency Kit LICENSE; the same blob at ck 566bb28dba96 (FreeBSD's first import, vendor/ck 85bd1e2d0af1, 2016-11-28) and 2265c7846f4c (its latest, vendor/ck ce929fe, 2021-10-29), and in 85bd1e2 itself; FREEBSD-Xlist drops */LICENSE from sys/contrib/ck
+evidence	evidence/ck/feature.sh	f6c89341629e38b6ab8f499cb75392b683cd5ed2	ck's tools/feature.sh, the generator ck_f_pr.h names; the same blob at both ck commits and in 85bd1e2; FREEBSD-Xlist drops */tools. It prints the CK_F_PR_* names of the ck_pr functions a regression binary defines
+covers	sys/contrib/ck/include/gcc/ck_f_pr.h	0ef0d10872ba744713aa294017becb9f65523c2c	the same blob in FreeBSD a9067a5, every vendor/ck import (85bd1e2 to ce929fe), and ck at 566bb28dba96 and 2265c7846f4c, where ck distributes it under LICENSE

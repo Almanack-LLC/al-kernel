@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# File-level grants a package's files make that its declared license does
+# not show: here, a choice between licenses that the files offer and the
+# one shipped under. nshclosure.py applies a row only to the exact
+# package, its features and the build script (sha256) that decide what it
+# compiles. Every file of that compiled set, its sources and every header
+# they include, must then carry the grant verbatim (whitespace and comment
+# marks aside) or name no license at all (the declared one covers it); a
+# compiled file naming the GPL otherwise vetoes. keep must hold the
+# selected license's full text and ships; drop is the unselected license's
+# text and does not ship.
+#
+# name	version	features	build_rs_sha256	compile (dir, ...; minus names containing)	include	grant	selected	keep	drop
+zstd-sys	2.1.2+zstd.1.5.7	std	ff97fca52b72ba76c2c71f0d4ca3475d5fa746e184e7d01c6085f9efee360171	zstd/lib/common,zstd/lib/compress,zstd/lib/decompress;xxhash	wasm-shim,zstd/lib,zstd/lib/common	This source code is licensed under both the BSD-style license (found in the LICENSE file in the root directory of this source tree) and the GPLv2 (found in the COPYING file in the root directory of this source tree). You may select, at your option, one of the above-listed licenses.	BSD-3-Clause	zstd/LICENSE=7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8,LICENSE=ce4868c8e4ebe47a7d4b3c93dbf6b802033e5ae2fa7638098173f80836daac60	zstd/COPYING=f9c375a1be4a41f7b70301dd83c91cb89e41567478859b77eef375a52d782505

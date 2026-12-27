@@ -1,0 +1,58 @@
+SPDX-License-Identifier: MIT
+Copyright (C) 2026 Almanack LLC
+
+Subject: core: opt-in names for the embedder's calloc and free
+
+Under cfg(armuser_embedder_alloc), set for the whole build, the core calls
+armu_embedder_calloc and armu_embedder_free instead of calloc and free,
+with the same contract. An embedder whose own free is something else (the
+FreeBSD kernel's free(9) takes two arguments) can then link the core into
+one module. Without the cfg the core and its symbols are as upstream.
+
+Applies with `patch -p1` to armuser efce9bbfc6cf27b5442feafa60fd1947827fab80cc80fd20e3cd5ec7bd0c788a
+(MIT, Copyright (c) 2026 Ryo Kishida; see ../upstream/LICENSE).
+
+diff --git a/Cargo.toml b/Cargo.toml
+index 7d1cfee..63bd181 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -21,7 +21,7 @@ armuser-linux = { path = "crates/linux" }
+ # Kani sets cfg(kani); the Loom tests of the core (tests/loom) set cfg(loom). The optional armuser_kani_page_scratch uses the production page allocation for the full guest string proof.
+ # The remaining cfgs come from the build (crates/core/Cargo.toml, crates/elf/Cargo.toml and cmake/tests.cmake).
+ [workspace.lints.rust]
+-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(armuser_kani_page_scratch)', 'cfg(armuser_freestanding)', 'cfg(armuser_code_allocator)', 'cfg(armuser_test_entries)', 'cfg(armuser_shared_memory)', 'cfg(armuser_wasm_workers)', 'cfg(armuser_jit_trace)', 'cfg(armuser_sched_trace)', 'cfg(loom)'] }
++unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(armuser_kani_page_scratch)', 'cfg(armuser_freestanding)', 'cfg(armuser_code_allocator)', 'cfg(armuser_embedder_alloc)', 'cfg(armuser_test_entries)', 'cfg(armuser_shared_memory)', 'cfg(armuser_wasm_workers)', 'cfg(armuser_jit_trace)', 'cfg(armuser_sched_trace)', 'cfg(loom)'] }
+ 
+ # A lint is fixed or allowed here with its reason; an allow in a source file is for one site whose reason is beside it.
+ [workspace.lints.clippy]
+diff --git a/crates/core/Cargo.toml b/crates/core/Cargo.toml
+index 3a80387..76e47b0 100644
+--- a/crates/core/Cargo.toml
++++ b/crates/core/Cargo.toml
+@@ -28,6 +28,8 @@ aot = []
+ 
+ # cfg(armuser_code_allocator), set for the whole build (RUSTFLAGS=--cfg=armuser_code_allocator): the blocks of decoded code come from armu_code_calloc and go back to
+ # armu_code_free, which the program that links the core defines (include/armuser/mem.h). A cfg and not a feature: only the program that links can decide it.
++# cfg(armuser_embedder_alloc), set for the whole build (RUSTFLAGS=--cfg=armuser_embedder_alloc): the core's calloc and free are named armu_embedder_calloc and
++# armu_embedder_free instead, which the program that links the core defines with the same contract (include/armuser/cpu.h, "Allocator").
+ # cfg(armuser_shared_memory), set for the whole build with the target feature atomics (RUSTFLAGS="-Ctarget-feature=+atomics,+bulk-memory --cfg=armuser_shared_memory"):
+ # several workers of a shared memory run cpus of one engine, and compiled code is each worker's (src/jit/mod.rs). A stable compiler does not tell the
+ # crate of the target feature, so the cfg says it; a compiler that tells refuses atomics without it.
+diff --git a/crates/core/src/engine.rs b/crates/core/src/engine.rs
+index 9826f58..9b3eaa5 100644
+--- a/crates/core/src/engine.rs
++++ b/crates/core/src/engine.rs
+@@ -37,9 +37,13 @@ use core::sync::atomic::{AtomicPtr, AtomicU16, AtomicU32, AtomicU64, AtomicUsize
+ 
+ // The embedder's allocator. In the standalone WebAssembly module of the core alone the two functions are imports of the module "env"; a crate that
+ // links the core and defines them (the plain module of the wasm crate) gets them resolved inside the module.
++// With cfg(armuser_embedder_alloc) the two are named armu_embedder_calloc and armu_embedder_free, with the contract of calloc and free (cpu.h,
++// "Allocator"), for an embedder whose own calloc or free is something else, such as a kernel whose free takes two arguments.
+ #[cfg_attr(all(target_arch = "wasm32", target_os = "unknown", armuser_freestanding), link(wasm_import_module = "env"))]
+ extern "C" {
++    #[cfg_attr(armuser_embedder_alloc, link_name = "armu_embedder_calloc")]
+     fn calloc(n: usize, size: usize) -> *mut c_void;
++    #[cfg_attr(armuser_embedder_alloc, link_name = "armu_embedder_free")]
+     fn free(p: *mut c_void);
+ }
+ // The blocks of decoded code, which are the blocks armu_code_cache_bytes counts (the decoded pages and the slabs of chunks), and no other block.

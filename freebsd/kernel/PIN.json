@@ -1,0 +1,144 @@
+{
+  "freebsd_upstream": {
+    "repo": "https://github.com/freebsd/freebsd-src.git",
+    "commit": "a9067a537fb2f664ac96d33bcb1b6d424a7116ed"
+  },
+  "freebsd_wasm_bsd_base": {
+    "repo": "https://github.com/stass/freebsd-src-wasm.git",
+    "commit": "6fb6d50001b9277b0c624280dc450146793fcc90",
+    "excluded_paths": [
+      "sys/wasm/include/kw_emu.h",
+      "sys/wasm/include/wasi.h",
+      "sys/wasm/wasm/wasi.c",
+      "sys/wasm/wasm/swtch.S",
+      "sys/wasm/wasm/trap.c",
+      "sys/wasm/wasm/park.c",
+      "sys/wasm/wasm/snapshot.c",
+      "sys/wasm/dev/"
+    ]
+  },
+  "armuser": {
+    "repo": "https://github.com/ryo-rm/armuser",
+    "commit": "efce9bbfc6cf27b5442feafa60fd1947827fab80cc80fd20e3cd5ec7bd0c788a",
+    "url": "https://github.com/ryo-rm/armuser/archive/efce9bbfc6cf27b5442feafa60fd1947827fab80cc80fd20e3cd5ec7bd0c788a.tar.gz",
+    "tarball_sha256": "aa69333149dea9edccb8a46a10ef06c534601554b94fa40bde023179c7ad3846",
+    "license": "MIT",
+    "patch": "../p0/wasm64/patches/0001-core-opt-in-embedder-allocator-names.patch",
+    "cfg": "armuser_embedder_alloc"
+  },
+  "rust_wasm64": {
+    "channel": "nightly-2026-12-05",
+    "rustc_commit": "61893d56367670287cae0462cb6618d050a27b2f",
+    "rust_src_sha256": "c813574323b0d99f221d40f3ab932b9129614458fa108cc4e440d56a3dfb721e",
+    "target": "wasm64-unknown-unknown",
+    "build_std": "core"
+  },
+  "binaryen": {
+    "version": "133",
+    "tarball": "binaryen-version_133-arm64-macos.tar.gz",
+    "url": "https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-arm64-macos.tar.gz",
+    "sha256": "ad66da82ac13f163e424b1643f16c6dfcccc98b5966296b43e52d3cab04f84a8"
+  },
+  "wasi_sdk_34": {
+    "llvm_version": "23.1.0",
+    "clang_sha256": "19b9ef777eec50d9a353060db546963f588fc10b13baff7839a54d0d97bf871c",
+    "wasm_ld_sha256": "f3f36480cec4c76cd996e7e7624c811d18f92d63dc81fd224c0f757a7f4c3377",
+    "llvm_ar_sha256": "43dc42fff1a5e6519c4e460a4754a772d5d9611946a3f5e693c0abf905bd93ed",
+    "llvm_nm_sha256": "63dd1f12df042ea493936d949bb68892d5ba9ff12bee9bb246eef26a39db6141",
+    "llvm_objcopy_sha256": "6c92fcd8ef8eeea2aa3b9cbdd0444652e60719c97c90abf584c2704336fe10db",
+    "llvm_size_sha256": "cf4d933a6bc5d56fc90c62422c8fa951213b4b7b6117ab1b742463b7eead2075"
+  },
+  "reproducible": {
+    "source_date_epoch": 1796357280,
+    "note": "Commit timestamp of pinned stass/freebsd-src-wasm 6fb6d50 (2026-12-03 20:08:00 -0800)"
+  },
+  "kernel_gate": {
+    "kernel64_sha256": "952b151d1a80b77976e90f75ac7011d3c778c0c830fb97ecfde27634aa90a162",
+    "kernel32_sha256": "8b2a73dc912a00759f821c735c492a3d2d75c14d6703d6d33b01612d2b50dedb",
+    "gate_summary_sha256": "aebae0761de0e75a20b77c3d33791a45956a30b2afd367b9f6f2de79d1a32606",
+    "derivation": {
+      "schema": "kernel-derivation/1",
+      "derived_sha256": "ff14d95f9efbae2afb072204b27a23314eb7058fc1f1327b573fb4b1517b43c0",
+      "derived_bytes": 3397406,
+      "summary_sha256": "fda2b266a069ac607323ee3a9729423739067422fee8b8b6abb9e64dab993406",
+      "tool": "wasi_sdk_34.llvm_objcopy_sha256",
+      "flags": [
+        "--strip-debug"
+      ]
+    }
+  },
+  "pkgset": {
+    "comment": "fbsd-pkg's package set (freebsd/root/build.sh pkgset), shipped at pkg/ in the interactive bundle: its closure summary.json (release_gate.mjs gate 8).",
+    "gate_summary_sha256": "80ab08cb7d5dd1014b9f6ff5c7363e093b082d0c43b5cfc75a5258ef4b7186d0"
+  },
+  "data_disk": {
+    "comment": "The data disk template (freebsd/root/build.sh datadisk: makefs of freebsd/root/datadisk.spec, 64 MiB UFS2, every inode block marked initialized by freebsd/root/datadisk-inodes.py), shipped at disk/kwdata-ufs.img.gz in the interactive bundle; the page writes it into a new, empty disk store.",
+    "template_gz_sha256": "39e5bdab003a47edceab972fecaaf84dc7b054b01e2e8e68d5fe40b9ab506f0c",
+    "image_sha256": "07b7c135b089eae45af0f64523854a40ef3e0aefe718d66e7f23409abe2f2a42",
+    "image_bytes": 67108864
+  },
+  "root_gate": {
+    "minimal": {
+      "initrd_sha256": "00deff6cdbd0e6622aa3261f8cdef31daaea62b808eb7f5381c46909c405a6f1",
+      "gate_summary_sha256": "14ea3001b05f9870e47f241bbeed5faef59c41f9cea1e76b3a3235b467e20b43"
+    },
+    "interactive": {
+      "initrd_sha256": "632c1795cfc16caba32fd1c914b582c3d2b82d0c2aaeed69fa07b7eb7d1aded7",
+      "gate_summary_sha256": "3e9e5ea110b0b9be6274208e8b641060d56e436284c12ecf727d4c5b263f14a5"
+    }
+  },
+  "nsh_web": {
+    "version": "0.9.0",
+    "commit": "24aaed6",
+    "profile": "terminal-page",
+    "source_archive_sha256": "b69a2a28c213bdaf12946b002c0247dc73d4c217cf8a483ee85072dfb8183c1f",
+    "cargo_lock_sha256": "7727806ca4b7068fa8762efe2b30a6e4bde9986e142aee5b8ae6e138138eb031",
+    "patch_file": "../nsh-license/patches/0001-web-terminal-page.patch",
+    "patch_sha256": "bcfe24dbdda05e0771df2c2157b2b049566707edef330178e1c3cd767b8c756b",
+    "build_provenance_sha256": "436b615e0c6e9197891777bd8fc0bf6750754532be346d463c03d0a6b62c31c8",
+    "cli_sha256": "9fe56c437f1ae09a1757d12e0a6483940ba4a6fc844a766fd5eb555f0cabb6e6",
+    "nsh_browser_wasm_sha256": "9fa21afb4d802a06dc4d710c11198defb6fb48c1580741cf9e911284e5e43079",
+    "nsh_runtime_js_sha256": "a122fbd27531044ce91722187527219182510d2291cf19355202d1ac5734e95d",
+    "shipped_nsh_wasm_sha256": "a305d0613773ce5e2bbdb54f2dff779cc99bb5c9e2aba11b6ec6e34850d44513",
+    "license_apache_sha256": "ec75427ad955e3c740f22e7dc3f6db6fc5b2cc1d9135c2af91cece8dd47a2d38",
+    "browser_loader_file_count": 30,
+    "browser_loader_tree_sha256": "2c9cbe40aab0fc6e783eb18867ec39c4298a05b04fc313fcbfe865b0756be311",
+    "package_file_count": 108,
+    "gate_summary_sha256": "892b9c11fd546d576a48bcb67225d1373cd35e91201f6efaf713aaebe2d1af41",
+    "gate_files_tsv_sha256": "c724ff7f87863cd713365acfee1656a705d598567f863a77839d298cfce2d542"
+  },
+  "sbom_schemas": {
+    "validator": {
+      "tool": "ajv + ajv-formats + ajv-formats-draft2019 + spdx-expression-parse (build-time only)",
+      "ajv_version": "8.17.1",
+      "ajv_formats_version": "3.0.1",
+      "ajv_formats_draft2019_version": "1.6.1",
+      "spdx_expression_parse_version": "4.0.0",
+      "package_lock_sha256": "38177f8638c3b46d276fc94500d05a5f7a0d327efc37bf57c5abcb8ff28793aa"
+    },
+    "spdx_2_3": {
+      "version": "2.3.1",
+      "file": "spdx-2.3.schema.json",
+      "url": "https://raw.githubusercontent.com/spdx/spdx-spec/v2.3.1/schemas/spdx-schema.json",
+      "sha256": "4126dc29f15e92feec92e9622f4939131ad58b125d6f578aa93e980a6e6f3212"
+    },
+    "cyclonedx_1_5": {
+      "version": "1.5",
+      "file": "bom-1.5.schema.json",
+      "url": "https://raw.githubusercontent.com/CycloneDX/specification/1.5/schema/bom-1.5.schema.json",
+      "sha256": "067f7824b08653839ea050ae9e09ca48375eadc2652b0e2a299476e7db90335b"
+    },
+    "cyclonedx_spdx": {
+      "version": "1.5",
+      "file": "spdx.schema.json",
+      "url": "https://raw.githubusercontent.com/CycloneDX/specification/1.5/schema/spdx.schema.json",
+      "sha256": "4f6e2b05c05d26a4f2dc5879fbc2fca94b0a28db46289d0c51345621b71cfbfc"
+    },
+    "cyclonedx_jsf": {
+      "version": "0.82",
+      "file": "jsf-0.82.schema.json",
+      "url": "https://raw.githubusercontent.com/CycloneDX/specification/1.5/schema/jsf-0.82.schema.json",
+      "sha256": "8bae002c25e723db7ee1f26afde680ae1a2b1a8f6b4b4b0fd65dc3becb090aae"
+    }
+  }
+}

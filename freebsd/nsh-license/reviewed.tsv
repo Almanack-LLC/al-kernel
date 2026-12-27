@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# Files of the closure that name the GPL without being under it, each
+# reviewed at this exact content (sha256). Any other file naming the GPL,
+# or this one changed, vetoes.
+#
+# name	version	path	sha256	what it is
+zstd	0.14.3	Readme.md	c8f9c819f1fe7cccb7c44fcfc3ed1b18838a92592abccbd35965bd38b8d75129	documentation, not compiled: says the zstd C library (zstd-sys, grants.tsv) is dual BSD/GPLv2
+ignore	0.4.34	src/default_types.rs	7ed94507d800e77a98795fe0c50e1a05a16612d71bacfbb287fc3930bcc10ba9	file-type globs for license files (gpl[.-]*, GPL-*[0-9]*); no license grant

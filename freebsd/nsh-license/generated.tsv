@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# Files a build script writes into OUT_DIR that the runtime build compiles.
+# The gate makes each again from the build script of the lock's verified
+# .crate (pinned here by sha256) and the build's rustc -vV, and the build's
+# file must be those bytes. A generated file without a row vetoes.
+#
+# generator: rust-const-patch  the string constant PRIVATE of the build script,
+#                              $$ replaced by the patch version
+#            rustversion-expr  rustc -vV's release, rendered as
+#                              rustversion's build script renders a stable one
+# package	version	build_script	build_script_sha256	output	generator
+serde	1.0.229	build.rs	e2ea6a7a82f5404c3e28cb055883c737ee7903367a10206fbb47b75c009f0eb3	private.rs	rust-const-patch
+serde_core	1.0.229	build.rs	7bc6b1eec8913ff4cd8e4b9b92cd04a82a4f38beb30a0b73a64c1e6e49f07b5f	private.rs	rust-const-patch
+rustversion	1.0.23	build/build.rs	4438b108d5b198ca43ef0a78509da89861020674abd05166addd1c3058afbfa6	version.expr	rustversion-expr

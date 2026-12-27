@@ -1,0 +1,23 @@
+SPDX-License-Identifier: BSD-2-Clause
+Copyright (C) 2026 Almanack LLC
+
+Subject: wasm: write back early, and sync when the host asks (wasm_sync.c)
+
+--- a/sys/conf/files.wasm
++++ b/sys/conf/files.wasm
+@@ -39,3 +39,4 @@
+ wasm/wasm/wasi.c		standard
+ wasm/wasm/wasm_blk.c		standard
+ wasm/wasm/wasm_net.c		standard
++wasm/wasm/wasm_sync.c		standard
+--- a/sys/wasm/include/wasm.h
++++ b/sys/wasm/include/wasm.h
+@@ -66,6 +66,8 @@
+ int64_t	wasm_clock_timeout(void);
+ /* wasi.c: fill buf with len bytes of the host's randomness; 0 or an errno. */
+ int	wasm_random(void *buf, size_t len);
++/* wasm_blk.c: flush every writable disk and wait; 0 or an errno. */
++int	wasm_blk_sync(void);
+ 
+ /*
+  * snapshot.c: machine snapshots (PLAN.md section 3.12). At the

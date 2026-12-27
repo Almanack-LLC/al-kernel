@@ -1,0 +1,76 @@
+{
+  "upstream": {
+    "repository": "https://github.com/ryo-rm/armuser",
+    "version": "1.5.0",
+    "git_object_format": "sha256",
+    "commit": "efce9bbfc6cf27b5442feafa60fd1947827fab80cc80fd20e3cd5ec7bd0c788a",
+    "tarball_url": "https://github.com/ryo-rm/armuser/archive/efce9bbfc6cf27b5442feafa60fd1947827fab80cc80fd20e3cd5ec7bd0c788a.tar.gz",
+    "tarball_sha256": "aa69333149dea9edccb8a46a10ef06c534601554b94fa40bde023179c7ad3846",
+    "license_spdx": "MIT",
+    "license_file": "upstream/LICENSE",
+    "license_sha256": "31fbd0a03010b881bf532fd96407ff1328c9b1457057845f740b3a38da917c4c",
+    "third_party_notices_file": "upstream/THIRD-PARTY-NOTICES",
+    "third_party_notices_sha256": "cae8145c3c467557ee1412c6bb1ca513c89f59b2d6f9f8aabef426bdb9a873b3",
+    "upstream_modifications": "none (zero patches; upstream source compiled unmodified from verified tarball)"
+  },
+  "toolchain": {
+    "rust_channel": "1.100.1",
+    "rust_host_target": "aarch64-apple-darwin",
+    "rust_wasm_target": "wasm32-unknown-unknown",
+    "rust_components": ["llvm-tools"],
+    "std_mode": "official-prebuilt-wasm32-unknown-unknown",
+    "rustc_bootstrap": false,
+    "ignore_rust_version": false,
+    "build_std": false,
+    "isolated_rustup_home_example": "/tmp/armuser-p0-rustup-1.100.1"
+  },
+  "verified_tools": {
+    "clang": {
+      "path": "/usr/bin/clang",
+      "version": "Apple clang version 21.0.0 (clang-2100.3.34.2)",
+      "sha256": "ed6f5284033aa2aae6a58427c25ba3ab119947b40365627b24e5d51a4b70a1cd"
+    },
+    "node": {
+      "path": "/opt/homebrew/bin/node",
+      "version": "v26.15.0",
+      "sha256": "d43ee9b814f9cfa96b87fb42325cedeecd7f16d4e3883f823dcf3f4073241cc9"
+    },
+    "chrome": {
+      "path": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      "version": "Google Chrome 159.0.8154.108",
+      "sha256": "af19de78c78f4b894f6588390d6a808f6c98966d95e74fceaf487f47ba6fb933"
+    },
+    "rustc": {
+      "version": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+      "sha256": "e0dcbc50f9763a8e66cc16316bf6d70193897fa7059573f6fbedc5d4fad47359"
+    },
+    "cargo": {
+      "version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "sha256": "432da83b271c72c79fcb29a09d71a29f1fc6e7ccb09253545b7b0e1175908808"
+    },
+    "rust_lld": {
+      "version": "LLD 23.1.5 (https://github.com/rust-lang/llvm-project.git 0a5579eb649d3634a9c30ac873300cc2944fa070)",
+      "sha256": "46bde9e42657f742f3d7fae9f261057ad0bfd2b3055ba37ae02089a80c2200fc"
+    },
+    "llvm_ar": {
+      "sha256": "e25d62b5c5904f2a92b21f1eb4dd7885c6e93582d5a74fcc1592fad1d0288f71"
+    },
+    "llvm_nm": {
+      "sha256": "c7df5190be9a52f6ef54007d4d4ea4323978dcfba73fff50e6526dfe48fedac2"
+    }
+  },
+  "verified_outputs": {
+    "primary_shim_zero_import_wasm": {
+      "filename": "out/armuser_p0_zero_import.wasm",
+      "bytes": 446388,
+      "sha256": "df238add9f887f2f60fbd91e6a92e7a71dacb73d100803623d036eb7ceb758aa",
+      "imports": []
+    },
+    "unmodified_two_import_control_wasm": {
+      "filename": "out/armuser_p0_spike.wasm",
+      "bytes": 440320,
+      "sha256": "f20d5c0125e71a2990e0e6fe7da1dfdca4003f3326c45ba66477314417889a12",
+      "imports": ["env.calloc", "env.free"]
+    }
+  }
+}

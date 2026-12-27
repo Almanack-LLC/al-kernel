@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# How kclosure.py traces each file the kernel build writes into its object
+# directory. A generated file inherits the licenses of everything listed as
+# its evidence: the generator, its inputs, and (obj:NAME) the whole .depend
+# closure of a helper object the generator reads. A generated file no line
+# matches vetoes the closure. The first matching line wins.
+#
+# glob       fnmatch over the object-directory-relative path
+# evidence   comma-separated: staged-tree-relative paths, or obj:NAME.o; {m}
+#            is the .m file the generated file names in its "Created from
+#            source file" line (makeobjops.awk writes it)
+# check      what kclosure.py verifies in the generated file itself
+# note       the rule in the kernel makefiles that writes it
+#
+# glob	evidence	check	note
+vnode_if*.[ch]	sys/tools/vnode_if.awk,sys/kern/vnode_if.src	generated-mark	kern.post.mk: vnode_if.c, vnode_if.h, vnode_if_newproto.h, vnode_if_typedef.h from vnode_if.awk and vnode_if.src
+*_if.[ch]	sys/tools/makeobjops.awk,{m}	makeobjops	kern.post.mk/kmod.mk: makeobjops.awk -c/-h from the .m file named in the header
+opt_*.h	usr.sbin/config/mkoptions.cc,sys/conf/options,sys/conf/options.wasm,sys/wasm/conf/UNKERNEL_SLICE,sys/wasm/conf/DEFAULTS	defines-only	config(8) mkoptions.cc: #define lines for the options UNKERNEL_SLICE and DEFAULTS select
+config.c	usr.sbin/config/kernconf.tmpl,usr.sbin/config/mkmakefile.cc,sys/wasm/conf/UNKERNEL_SLICE,sys/wasm/conf/DEFAULTS	generated-mark	config(8): kernconf.tmpl with the configuration text when INCLUDE_CONFIG_FILE
+env.c	usr.sbin/config/mkmakefile.cc	none	config(8) makeenv(): empty static_env (UNKERNEL_SLICE has no env line)
+hints.c	usr.sbin/config/mkmakefile.cc,sys/wasm/conf/UNKERNEL.hints	none	config(8) makehints() from the hints file UNKERNEL_SLICE names
+sched_ule_ns.h	sys/kern/sched_ns.h,sys/sys/sched.h,sys/tools/sched_impl_ns.awk	none	Makefile: cpp of sched_ns.h piped through sched_impl_ns.awk
+assym.inc	sys/kern/genassym.sh,sys/wasm/wasm/genassym-nm.sh,obj:genassym.o,obj:genoffset_test.o	defines-only	kern.post.mk: genassym.sh (GENASSYM_NM=genassym-nm.sh) over genassym.o's symbols
+offset.inc	sys/kern/genoffset.sh,obj:genoffset.o	none	kern.post.mk: genoffset.sh over genoffset.o
+vers.c	sys/conf/newvers.sh,sys/sys/param.h	no-include	kern.post.mk: newvers.sh -R (WITH_REPRODUCIBLE_BUILD)

@@ -1,0 +1,75 @@
+SPDX-License-Identifier: BSD-2-Clause
+Copyright (C) 2026 Almanack LLC
+
+Subject: wasm: take console input on WASM_IRQ_CONSOLE, keep the 50 Hz poll as fallback
+
+--- a/sys/wasm/wasm/console.c
++++ b/sys/wasm/wasm/console.c
+@@ -24,6 +24,7 @@
+ #include <sys/cons.h>
+ #include <sys/kdb.h>
+ #include <sys/kernel.h>
++#include <sys/taskqueue.h>
+ #include <sys/tty.h>
+ #include <sys/ttycom.h>
+ 
+@@ -61,6 +62,8 @@
+ static uint32_t kwcons_size;
+ static struct callout kwcons_callout;
+ static int kwcons_polltime;
++/* Input work scheduled by the host's console IRQ (sendInput, a resize). */
++static struct task kwcons_input_task;
+ #if defined(KDB)
+ static int kwcons_alt_break_state;
+ #endif
+@@ -236,7 +239,7 @@
+ }
+ 
+ static void
+-kwcons_timeout(void *arg __unused)
++kwcons_poll(void)
+ {
+ 	int c;
+ 
+@@ -249,10 +252,33 @@
+ 		ttydisc_rint_done(kwcons_tp);
+ 	}
+ 	tty_unlock(kwcons_tp);
++}
++
++static void
++kwcons_timeout(void *arg __unused)
++{
++	kwcons_poll();
+ 	callout_reset(&kwcons_callout, kwcons_polltime, kwcons_timeout, NULL);
++}
++
++static void
++kwcons_input(void *arg __unused, int pending __unused)
++{
++	kwcons_poll();
+ }
+ 
++/*
++ * WASM_IRQ_CONSOLE: the host has input or a new size. Called from
++ * wasm_poll_irqs() in a critical section, so the tty work runs in
++ * taskqueue_fast's thread; the callout above stays as the fallback.
++ */
+ static void
++kwcons_intr(void *arg __unused)
++{
++	taskqueue_enqueue(taskqueue_fast, &kwcons_input_task);
++}
++
++static void
+ kwcons_drvinit(void *arg __unused)
+ {
+ 	if (kwcons_consdev.cn_pri == CN_DEAD ||
+@@ -264,5 +290,7 @@
+ 	kwcons_polltime = MAX(hz / KWCONS_POLL_HZ, 1);
+ 	callout_init(&kwcons_callout, 1);
+ 	callout_reset(&kwcons_callout, kwcons_polltime, kwcons_timeout, NULL);
++	TASK_INIT(&kwcons_input_task, 0, kwcons_input, NULL);
++	wasm_intr_establish(WASM_IRQ_CONSOLE, kwcons_intr, NULL);
+ }
+ SYSINIT(kwcons, SI_SUB_CONFIGURE, SI_ORDER_MIDDLE, kwcons_drvinit, NULL);

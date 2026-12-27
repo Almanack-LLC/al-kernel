@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# Licenses the NSH web package's gate (nshclosure.py) accepts on top of
+# ../root/spdx-allow.tsv, which the root gate keeps alone. Same format. A
+# package under one of these passes only if its notices carry the
+# license's full text (nshclosure.py, TEXTS), which ships verbatim.
+# Chosen on 2026-12-21 by Codex's review under the user's zero-GPL goal,
+# after checking the texts SPDX publishes:
+# https://spdx.org/licenses/Unicode-3.0.html, /Zlib.html, /CC0-1.0.html.
+#
+# type	token	obligation	note
+license	Unicode-3.0	reproduce the copyright and permission notice	ICU4X, zerovec and kin, unicode-ident's tables
+license	Zlib	keep the notice in source; mark altered source versions	foldhash; none of it is altered here
+license	CC0-1.0	none (a waiver; the deed ships)	hexf-parse

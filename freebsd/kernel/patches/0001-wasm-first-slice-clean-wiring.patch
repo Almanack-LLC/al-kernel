@@ -1,0 +1,284 @@
+SPDX-License-Identifier: BSD-2-Clause
+Copyright (C) 2026 Almanack LLC
+
+Subject: wasm: wire First Runnable Slice to armuser-core and drop kwemu/park/snapshot
+
+Applies cleanly to the sparse BSD subset of stass/freebsd-src-wasm
+(commit 6fb6d50001b9277b0c624280dc450146793fcc90) where all GPL/disputed
+files (kw_emu.h, wasi.h, wasi.c, swtch.S, trap.c), park.c, snapshot.c,
+and sys/wasm/dev/ are excluded and replaced by clean-room files under
+freebsd/kernel/clean_src/.
+
+--- a/sys/conf/Makefile.wasm
++++ b/sys/conf/Makefile.wasm
+@@ -31,15 +31,15 @@
+-WASM_LDFLAGS?=	-mwasm64 --no-entry --import-memory --gc-sections \
++WASM_LDFLAGS?=	-mwasm64 --no-entry --import-memory --gc-sections --fatal-warnings \
+ 		--global-base=65536 --no-stack-first -z stack-size=65536 \
+ 		--build-id=sha1 \
+-		--export=_start --export=ret_from_fork --export=kw_resume \
++		--export=_start --export=ret_from_fork \
+ 		--export=wasm_host_irqs --export=__heap_base \
+ 		--export-table
+ SYSTEM_LD_BASECMD=	${WASM_LD} ${WASM_LDFLAGS} ${WASM_LDFLAGS_EXTRA}
+-# kwemu, unkernel's AArch64 user-mode emulator (a wasm64 static library
+-# built with zig from unkernel's src/; see scripts/kbuild.sh).
+-KWEMU_LIB?=
++# MIT armuser-core static library (wasm64, cfg(armuser_embedder_alloc)).
++ARMUSER_LIB?=
++CFLAGS.armuser_glue.c+=	-I$S/wasm/include/armuser_compat
+ SYSTEM_LD=	@${SYSTEM_LD_BASECMD} -o ${.TARGET} ${SYSTEM_OBJS} vers.o \
+-		${KWEMU_LIB}
++		${ARMUSER_LIB}
+ SYSTEM_LD_TAIL=	@ls -l ${.TARGET}
+ 
+ GENASSYM_COMMON=	-fno-common
+--- a/sys/conf/files.wasm
++++ b/sys/conf/files.wasm
+@@ -13,12 +13,6 @@
+ libkern/strcmp.c		standard
+ libkern/strlen.c		standard
+ libkern/strncmp.c		standard
+-wasm/dev/kwblk/kwblk.c		optional kwblk
+-wasm/dev/kwgpu/kwgpu.c		optional kwgpu
+-wasm/dev/kwgpu/kwgpu_pci.c	optional kwgpu
+-wasm/dev/kwnet/kwnet.c		optional kwnet
+-wasm/dev/kwsnd/kwsnd.c		optional kwsnd sound
+-wasm/dev/kwvirtio/kwvirtio.c	optional kwvirtio
+-wasm/dev/kwvsock/kwvsock.c	optional kwvsock
++wasm/wasm/armuser_glue.c	standard
+ wasm/wasm/autoconf.c		standard
+ wasm/wasm/build_id.S		standard
+@@ -33,16 +27,13 @@
+ wasm/wasm/machdep.c		standard
+ wasm/wasm/multi3.c		standard
+ wasm/wasm/nexus.c		standard
+-wasm/wasm/park.c		standard
+ wasm/wasm/pmap.c		standard
+ wasm/wasm/ptrace_machdep.c	standard
+ wasm/wasm/sigtramp.c		standard
+-wasm/wasm/snapshot.c		standard
+ wasm/wasm/stubs.c		standard
+ wasm/wasm/swtch.S		standard
+ wasm/wasm/sys_machdep.c		standard
+-wasm/wasm/trap.c		standard
+ wasm/wasm/uaccess.c		standard
+ wasm/wasm/uio_machdep.c		standard
+ wasm/wasm/vm_machdep.c		standard
+ wasm/wasm/wasi.c		standard
+--- a/sys/wasm/include/md_var.h
++++ b/sys/wasm/include/md_var.h
+@@ -27,22 +27,16 @@
+ struct ksiginfo;
++struct pmap;
+ struct thread;
+ struct trapframe;
+-/* trap.c: kwemu setup, and the user-mode loop of a thread. */
+-void	wasm_kwemu_init(void);
++/* armuser_glue.c: armuser-core setup, pmap CPU hooks, and user-mode entry. */
++void	wasm_armuser_init(void);
+ void	wasm_user_mode(struct thread *td) __dead2;
++void	wasm_cpu_tlb_flush_range(vm_offset_t sva, vm_offset_t eva);
++void	wasm_cpu_tlb_flush_all(void);
++void	wasm_cpu_set_pgd(vm_paddr_t pgd);
++bool	wasm_pmap_lookup(struct pmap *pmap, vm_offset_t va, uint32_t ftype,
++	    vm_paddr_t *pa_out, uint32_t *prot_out);
+ 
+-/* park.c: park-and-resume cycles. */
+-extern u_int wasm_park_users;
+-extern u_int wasm_park_point;
+-/* How often the idle thread looks at the point again while it waits. */
+-#define	WASM_PARK_POINT_POLL_NS	(10 * 1000 * 1000)
+-bool	wasm_park_idle(void);
+-void	wasm_park_point_leave(bool restored);
+-void	wasm_park_request(bool snapshot, bool sync);
+-void	wasm_park_user(struct thread *td);
+-void	wasm_park_syscall(struct thread *td, struct trapframe *tf);
+-void	wasm_park_erestart(struct thread *td, struct trapframe *tf);
+-void	wasm_park_sendsig(struct thread *td, struct trapframe *tf,
+-	    struct ksiginfo *ksi);
++/* Snapshots/parking omitted in First Runnable Slice. */
+ 
+ #endif /* !_MACHINE_MD_VAR_H_ */
+--- a/sys/wasm/wasm/machdep.c
++++ b/sys/wasm/wasm/machdep.c
+@@ -117,6 +117,11 @@
+ 	bufinit();
+ 	vm_pager_bufferinit();
++	/*
++	 * Power off ahead of kern_shutdown.c's poweroff_wait (SHUTDOWN_PRI_FIRST,
++	 * 5 s DELAY) once bufshutdown/vfs_unmountall/shutdown_post_sync have
++	 * finished; avoid EHE_DEAD_PRIORITY (-1).
++	 */
+ 	EVENTHANDLER_REGISTER(shutdown_final, wasm_poweroff, NULL,
+-	    SHUTDOWN_PRI_LAST);
++	    SHUTDOWN_PRI_FIRST - 2);
+ }
+ SYSINIT(cpu, SI_SUB_CPU, SI_ORDER_FIRST, cpu_startup, NULL);
+@@ -217,21 +222,12 @@
+ cpu_idle(int busy)
+ {
+ 	int64_t timeout;
+-	bool wait;
+ 
+-	wait = false;
+-	if (__predict_false(atomic_load_int(&wasm_park_point) != 0)) {
+-		spinlock_enter();
+-		wait = wasm_park_idle();
+-		spinlock_exit();
+-	}
+ 	spinlock_enter();
+ 	if (!busy)
+ 		cpu_idleclock();
+ 	if (!sched_runnable()) {
+ 		timeout = wasm_clock_timeout();
+-		if (wait && (timeout < 0 || timeout > WASM_PARK_POINT_POLL_NS))
+-			timeout = WASM_PARK_POINT_POLL_NS;
+ 		wasm_idle(timeout);
+ 	}
+ 	if (!busy)
+@@ -485,7 +481,7 @@
+ 	sched_instance_select();
+ 	init_param1();
+ 
+-	wasm_kwemu_init();
++	wasm_armuser_init();
+ 	pmap_bootstrap();
+ 	physmem_init_kernel_globals();
+ 
+--- a/sys/wasm/wasm/pmap.c
++++ b/sys/wasm/wasm/pmap.c
+@@ -178,7 +178,6 @@
+ #include <vm/uma.h>
+ 
+ #include <machine/cpu.h>
+-#include <machine/kw_emu.h>
+ #include <machine/md_var.h>
+ #include <machine/pcb.h>
+ 
+@@ -259,9 +258,6 @@
+ vm_paddr_t dmap_phys_max;	/* The limit of the dmap region */
+ vm_offset_t dmap_max_addr;	/* The virtual address limit of the dmap */
+ 
+-/* The state of kwemu for the (only) CPU. */
+-extern struct kw_cpu *wasm_kw_cpu;
+-
+ static struct rwlock_padalign pvh_global_lock;
+ 
+ /*
+@@ -554,7 +550,7 @@
+ {
+ 
+ 	if (pmap_is_current(pmap))
+-		kw_flush_tlb_range(wasm_kw_cpu, sva, eva);
++		wasm_cpu_tlb_flush_range(sva, eva);
+ }
+ 
+ static void
+@@ -569,7 +565,7 @@
+ {
+ 
+ 	if (pmap_is_current(pmap))
+-		kw_flush_tlb_all(wasm_kw_cpu);
++		wasm_cpu_tlb_flush_all();
+ }
+ 
+ /*
+@@ -918,7 +914,7 @@
+ 	pmap_pinit(pmap);
+ 	CPU_SET(PCPU_GET(cpuid), &pmap->pm_active);
+ 	PCPU_SET(curpmap, pmap);
+-	kw_set_pgd(wasm_kw_cpu, DMAP_TO_PHYS(pmap->pm_top));
++	wasm_cpu_set_pgd(DMAP_TO_PHYS(pmap->pm_top));
+ }
+ 
+ int
+@@ -1715,8 +1711,58 @@
+ void
+ pmap_uaccess_end(pmap_t pmap)
+ {
+ 
+ 	PMAP_UNLOCK(pmap);
+ }
++
++/*
++ * Look up a user virtual page for armuser's software TLB refill, verifying
++ * that ftype (VM_PROT_READ, VM_PROT_WRITE, or VM_PROT_EXECUTE) is permitted,
++ * setting PTE_A (and PTE_D on write), and returning the physical address and
++ * effective RWX permissions (omitting VM_PROT_WRITE while PTE_D is clear so
++ * the first write triggers dirty-bit tracking).
++ */
++bool
++wasm_pmap_lookup(pmap_t pmap, vm_offset_t va, uint32_t ftype,
++    vm_paddr_t *pa_out, uint32_t *prot_out)
++{
++	pt_entry_t bits, need, *l3, l3e;
++	uint32_t prot;
++
++	if (pmap == NULL || pmap == kernel_pmap || !VIRT_IS_VALID(va))
++		return (false);
++	need = PTE_V | PTE_U;
++	bits = PTE_A;
++	if ((ftype & VM_PROT_READ) != 0)
++		need |= PTE_R;
++	if ((ftype & VM_PROT_WRITE) != 0) {
++		need |= PTE_W;
++		bits |= PTE_D;
++	}
++	if ((ftype & VM_PROT_EXECUTE) != 0)
++		need |= PTE_X;
++
++	PMAP_LOCK(pmap);
++	l3 = pmap_l3(pmap, va);
++	if (l3 == NULL || ((l3e = pmap_load(l3)) & need) != need) {
++		PMAP_UNLOCK(pmap);
++		return (false);
++	}
++	if ((l3e & bits) != bits) {
++		pmap_store_bits(l3, bits);
++		l3e |= bits;
++	}
++	prot = 0;
++	if ((l3e & PTE_R) != 0)
++		prot |= VM_PROT_READ;
++	if ((l3e & (PTE_W | PTE_D)) == (PTE_W | PTE_D))
++		prot |= VM_PROT_WRITE;
++	if ((l3e & PTE_X) != 0)
++		prot |= VM_PROT_EXECUTE;
++	*pa_out = PTE_TO_PHYS(l3e);
++	*prot_out = prot;
++	PMAP_UNLOCK(pmap);
++	return (true);
++}
+ 
+ /*
+@@ -2869,7 +2912,7 @@
+ 	CPU_CLR(cpuid, &oldpmap->pm_active);
+ 	PCPU_SET(curpmap, pmap);
+ 
+-	kw_set_pgd(wasm_kw_cpu, DMAP_TO_PHYS(pmap->pm_top));
++	wasm_cpu_set_pgd(DMAP_TO_PHYS(pmap->pm_top));
+ }
+ 
+ void
+--- a/sys/wasm/wasm/vm_machdep.c
++++ b/sys/wasm/wasm/vm_machdep.c
+@@ -84,7 +84,6 @@
+ 	switch (error) {
+ 	case ERESTART:
+ 		frame->tf_elr -= 4;
+-		wasm_park_erestart(td, frame);
+ 		break;
+ 	case EJUSTRETURN:
+ 		break;
+--- a/sys/wasm/wasm/exec_machdep.c
++++ b/sys/wasm/wasm/exec_machdep.c
+@@ -381,8 +381,6 @@
+ 	mtx_assert(&psp->ps_mtx, MA_OWNED);
+ 
+ 	tf = td->td_frame;
+-	/* A call a park cycle restarts ends with EINTR instead (park.c). */
+-	wasm_park_sendsig(td, tf, ksi);
+ 	onstack = sigonstack(tf->tf_sp);
+ 
+ 	CTR4(KTR_SIG, "sendsig: td=%p (%s) catcher=%p sig=%d", td, p->p_comm,

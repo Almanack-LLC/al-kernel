@@ -1,0 +1,49 @@
+{
+  "schema": "al-kernel.freebsd-wasm.candidate-manifest.v1",
+  "policy": "freebsd-wasm-gpl-free-candidate",
+  "build_mode": "candidate",
+  "release_compliance_gate": "not_evaluated_here_see_gates_aggregate_gate_report",
+  "root_closure_gate": "not_applicable_kernel_only",
+  "compliance_notice": "Input manifest: enforces expected artifact digests, Wasm import policy, and dev/legacy hash denylists. It carries no release verdict; the authoritative fail-closed verdict is release_compliance_gate in gates/aggregate_gate_report.json, written after the aggregate gate evaluates the complete bundle.",
+  "provenance": {
+    "pin_file": "freebsd/kernel/PIN.json",
+    "freebsd_upstream_commit": "a9067a537fb2f664ac96d33bcb1b6d424a7116ed",
+    "freebsd_wasm_bsd_commit": "6fb6d50001b9277b0c624280dc450146793fcc90",
+    "armuser_commit": "efce9bbfc6cf27b5442feafa60fd1947827fab80cc80fd20e3cd5ec7bd0c788a",
+    "source_date_epoch": 1796357280,
+    "inventory_gate_status": "dev_candidate_inventory_not_release_gate"
+  },
+  "kernel": {
+    "file": "out/kernel32.wasm",
+    "bytes": 3367416,
+    "sha256": "5ca4d2bce30c3dbc36905f19872c52dfc6214dadb0d751f0fa2f810c91667473",
+    "memory_index": "i32",
+    "allowed_imports": [
+      "env.memory",
+      "unkernel.wasm_driver_console_size",
+      "unkernel.wasm_switch_to",
+      "wasi_snapshot_preview1.args_get",
+      "wasi_snapshot_preview1.args_sizes_get",
+      "wasi_snapshot_preview1.clock_time_get",
+      "wasi_snapshot_preview1.fd_close",
+      "wasi_snapshot_preview1.fd_filestat_get",
+      "wasi_snapshot_preview1.fd_prestat_dir_name",
+      "wasi_snapshot_preview1.fd_prestat_get",
+      "wasi_snapshot_preview1.fd_read",
+      "wasi_snapshot_preview1.fd_write",
+      "wasi_snapshot_preview1.path_open",
+      "wasi_snapshot_preview1.poll_oneoff",
+      "wasi_snapshot_preview1.proc_exit",
+      "wasi_snapshot_preview1.random_get",
+      "wasi_snapshot_preview1.sched_yield"
+    ],
+    "required_exports": [
+      "__heap_base",
+      "__indirect_function_table",
+      "_start",
+      "ret_from_fork",
+      "wasm_host_irqs"
+    ]
+  },
+  "initrd": null
+}
