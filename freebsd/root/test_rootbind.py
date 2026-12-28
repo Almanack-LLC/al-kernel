@@ -140,12 +140,13 @@ PINS = w(os.path.join(T, "pins.tsv"), "# id\tblob\tsha256\nBSD-2-Clause\t-\t" + 
 RULES = w(os.path.join(T, "licenses.tsv"), "")
 
 
-def closure_dir(name, lic="BSD-2-Clause(no SPDX)", path="lib/a.c", h=None):
+def closure_dir(name, lic="BSD-2-Clause(no SPDX)", path="lib/a.c", h=None, kind="src"):
     d = os.path.join(T, name)
     os.makedirs(d)
-    data = open(os.path.join(SRC, path), "rb").read() if os.path.exists(os.path.join(SRC, path)) else b""
+    p = os.path.join(T if kind == "generated" else SRC, path)
+    data = open(p, "rb").read() if os.path.exists(p) else b""
     w(os.path.join(d, "closure.tsv"), "program\tkind\tlicense\tbasis\tsha256\tpath\torigin\n"
-      f"sh\tsrc\t{lic}\tnotice\t{h or sha(data)}\t{path}\t-\n")
+      f"sh\t{kind}\t{lic}\tnotice\t{h or sha(data)}\t{path}\t-\n")
     w(os.path.join(d, "summary.json"), json.dumps({"sh": {"vetoes": []}}))
     return d
 
@@ -174,6 +175,15 @@ w(os.path.join(SRC, "lib/late.c"), open(os.path.join(SRC, "lib/a.c")).read() + "
 d, s = notices("a later copyright line", None, path="lib/late.c")
 result("notices: a copyright after the leading block ships the whole file",
        "Later Author" in open(os.path.join(d, "notices/files/lib/late.c")).read(), "")
+# A generated file, shipped whole for its later copyright, does not say where it was built.
+REAL = os.path.realpath(T)
+gen = open(os.path.join(SRC, "lib/late.c")).read()
+w(os.path.join(T, "lib/gen.c"), f'#line 2 "{REAL}/src/lib/a.y"\n#line 9 "{REAL}/lib/gen.c"\n' + gen)
+d, s = notices("a generated file's #line directives", None, path="lib/gen.c", kind="generated")
+got = open(os.path.join(d, "notices/files/obj/lib/gen.c")).read()
+result("notices: they name /usr/src and /usr/obj", got == '#line 2 "/usr/src/lib/a.y"\n#line 9 "/usr/obj/lib/gen.c"\n' + gen, got)
+w(os.path.join(T, "lib/leak.c"), f'char *s = "{REAL}/src";\n' + gen)
+notices("a notice that names the build directory", "names the build directory", path="lib/leak.c", kind="generated")
 notices("source bytes not the closure's", "not the bytes closure.tsv records", h="0" * 64)
 notices("a source file missing", "missing", path="lib/b.c")
 notices("a GPL-family file", "GPL", lic="GPL-family(no SPDX)")

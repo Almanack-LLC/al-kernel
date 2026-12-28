@@ -39,6 +39,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import * as evidence from "./evidence.mjs";
 import { auditUstarArchive, checkReportLicenseExpr, deriveCanonicalSpdxFromReportLicenses, evaluateReleaseGate as evaluateReleaseGateRaw, walkBundleFiles } from "./release_gate.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -49,7 +50,7 @@ function getArg(flag) {
 	return i > 0 && i + 1 < process.argv.length ? process.argv[i + 1] : undefined;
 }
 const posBundle = process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[2] : null;
-const bundleDir = path.resolve(getArg("--bundle") ?? posBundle ?? path.join(OUT, "release-candidate"));
+const bundleDir = path.resolve(getArg("--bundle") ?? posBundle ?? path.join(evidence.BUNDLES, "release-candidate"));
 const trustedPin = JSON.parse(readFileSync(path.join(HERE, "PIN.json"), "utf8"));
 const pinK64 = trustedPin?.kernel_gate?.kernel64_sha256;
 const pinK32 = trustedPin?.kernel_gate?.kernel32_sha256;
@@ -57,31 +58,28 @@ const pinKDerived = trustedPin?.kernel_gate?.derivation?.derived_sha256;
 if (!pinK64 || !pinK32) {
 	throw new Error("PIN.json kernel_gate missing kernel64_sha256 or kernel32_sha256");
 }
-const pinnedKernelAuditBase = path.join(ROOT, "vendor/freebsd-kernel-audit", `${pinK64.slice(0, 8)}-${pinK32.slice(0, 8)}`);
-const kernelGateDir = process.env.FBSD_KERNEL_GATE_DIR || path.join(pinnedKernelAuditBase, "report-notices");
+const kernelGateDir = process.env.FBSD_KERNEL_GATE_DIR || evidence.KERNEL_GATE;
 if (!existsSync(path.join(kernelGateDir, "summary.json"))) {
 	throw new Error(`Kernel gate report missing at ${kernelGateDir} (set FBSD_KERNEL_GATE_DIR or generate pinned audit)`);
 }
-const legacyKernelNoNoticesGateDir = path.join(ROOT, "vendor/freebsd-kernel-audit/ceceb2c1-73869b6d/report");
-const defaultRootClosureDir = existsSync("/tmp/freebsd-root-p0/out/bootstrap/closure/summary.json")
-	? "/tmp/freebsd-root-p0/out/bootstrap/closure"
-	: path.join(ROOT, "vendor/freebsd-root/15.2.0/bootstrap/closure-notices");
-const rootClosureDir = process.env.FBSD_ROOT_CLOSURE_DIR || defaultRootClosureDir;
+const legacyKernelNoNoticesGateDir = evidence.OLD.kernelGateNoNotices;
+const interactive = existsSync(path.join(bundleDir, "pkg"));
+const rootClosureDir = process.env.FBSD_ROOT_CLOSURE_DIR || (interactive ? evidence.INTERACTIVE_CLOSURE : evidence.MINIMAL_CLOSURE);
 // Debug-stripped kernel (kernel-derivation/1): derived from PIN.json unless overridden.
 // Injected into every gate evaluation unless a case sets kernelDerivationDir itself.
 const kernelDerivationDir = process.env.FBSD_KERNEL_DERIVATION_DIR || (
-	pinKDerived ? path.join(pinnedKernelAuditBase, `derivation-${pinKDerived.slice(0, 8)}`) : null
+	pinKDerived ? evidence.KERNEL_DERIVATION : null
 );
 // The interactive bundle ships fbsd-pkg's package set at pkg/: gate 8 needs its closure.
 const pkgsetClosureDir = process.env.FBSD_PKGSET_CLOSURE_DIR
-	|| (existsSync(path.join(bundleDir, "pkg")) ? path.join(ROOT, "vendor/freebsd-root/15.2.0/bootstrap-interactive-ca/pkgset/closure") : null);
+	|| (interactive ? evidence.PKGSET_CLOSURE : null);
 const evaluateReleaseGate = (opts) => {
 	if (opts && Object.prototype.hasOwnProperty.call(opts, "trustedPinPath")) return evaluateReleaseGateRaw(opts);
 	return evaluateReleaseGateRaw({ kernelDerivationDir, pkgsetClosureDir, ...opts });
 };
 const derivationArgs = kernelDerivationDir ? ["--kernel-derivation-dir", kernelDerivationDir] : [];
-const nshGateDir = process.env.FBSD_NSH_GATE_DIR || path.join(ROOT, "vendor/nsh-audit/0.9.0-24aaed6/terminal-page/gate-2026-12-24");
-const legacyVetoedNshGateDir = path.join(ROOT, "vendor/nsh-audit/0.9.0-24aaed6/gate");
+const nshGateDir = process.env.FBSD_NSH_GATE_DIR || evidence.NSH_GATE;
+const legacyVetoedNshGateDir = evidence.OLD.nshGateVetoed;
 const outJson = path.resolve(getArg("--report") ?? getArg("--out") ?? path.join(OUT, "release_candidate_test_result.json"));
 
 const tStart = performance.now();
@@ -876,11 +874,12 @@ try {
 	writeFileSync(path.join(reserNshGateDir, "summary.json"), JSON.stringify(JSON.parse(readFileSync(path.join(reserNshGateDir, "summary.json"), "utf8"))));
 	const reserNshRes = evaluateReleaseGate({ bundleDir, kernelGateDir, rootClosureDir, nshGateDir: reserNshGateDir });
 	//   d. the previous report (no report_files, summary a16e66ee...)
-	const oldNshRes = evaluateReleaseGate({ bundleDir, kernelGateDir, rootClosureDir, nshGateDir: path.join(ROOT, "vendor/nsh-audit/0.9.0-24aaed6/terminal-page/gate") });
+	const oldNshRes = existsSync(evidence.OLD.nshGateUnbound) ? evaluateReleaseGate({ bundleDir, kernelGateDir, rootClosureDir, nshGateDir: evidence.OLD.nshGateUnbound }) : null;
+	if (!oldNshRes) phase("skipped: the old NSH report is not here");
 	const nshReportBindingNegatives = nshErr(noRfNshRes, /missing_nsh_report_files/) && nshErr(noRfNshRes, /nsh_summary_pin_mismatch/) &&
 		nshErr(forgedNshRes, /nsh_summary_pin_mismatch/) && !forgedNshRes.release_approved &&
 		nshErr(reserNshRes, /nsh_summary_pin_mismatch/) &&
-		nshErr(oldNshRes, /missing_nsh_report_files/) && nshErr(oldNshRes, /nsh_summary_pin_mismatch/);
+		(!oldNshRes || (nshErr(oldNshRes, /missing_nsh_report_files/) && nshErr(oldNshRes, /nsh_summary_pin_mismatch/)));
 
 	// Mutated NSH gate packages.tsv (elected column 5 -> GPL-3.0-only) -> MUST reject!
 	const gplNshPkgGateDir = path.join(tmpDir, "nsh_gpl_pkg_gate");

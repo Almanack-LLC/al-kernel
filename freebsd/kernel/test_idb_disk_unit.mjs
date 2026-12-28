@@ -24,6 +24,12 @@
 //                    disk is not made again even with no blocks left; a store
 //                    with blocks and no mark (an older disk) counts as made
 //   close_fails      close() whose final saves all fail says { saved: false }
+//   kept_open        close({ keep: true }) that fails keeps the disk, its lock and
+//                    its writes: exportImage({ current: true }) has them, and the
+//                    next close() saves them
+//   cache_limit      with a small cache, thousands of overlapping reads, writes and
+//                    saves (some abort) always read what was written, clean blocks
+//                    stay within the limit, and the store ends up the same
 //   when_flushed     whenFlushed(n) waits for a save issued after the n-th flush
 //   request_sync     Kernel.requestSync() no longer reports a dirty disk as
 //                    synced: with no guest flush it times out (false)
@@ -49,7 +55,7 @@ function mockDb(plan = []) {
 		const puts = [];
 		const tx = {
 			options,
-			objectStore: () => ({ clear: () => puts.push([null, null]), put: (v, k) => puts.push([k, v]), delete: (k) => puts.push([k, null]) }),
+			objectStore: () => ({ ...(db.readable ? { get: (k) => { const req = {}; setTimeout(() => { req.result = db.store.get(k); req.onsuccess(); }, Math.random() * 3); return req; } } : {}), clear: () => puts.push([null, null]), put: (v, k) => puts.push([k, v]), delete: (k) => puts.push([k, null]) }),
 		};
 		db.txs.push(tx);
 		setTimeout(() => {
@@ -72,6 +78,7 @@ function mockDb(plan = []) {
 	return db;
 }
 const SIZE = 1024 * 1024;
+const eq = (a, b) => Buffer.compare(a, b) === 0;
 const block = (fill) => new Uint8Array(4096).fill(fill);
 const disk = (db) => new FbsdIdbBlockDevice(db, "fbsd-disk:unit", SIZE, [], () => {});
 
@@ -214,6 +221,60 @@ const got = {};
 	const res = await d.close();
 	got.load_fails = { refused, states: states.join(), saved: res.saved };
 	checks.load_fails = refused && states.join() === "failing" && res.saved === false;
+}
+
+{
+	const db = mockDb(["ok", "abort", "abort", "abort"]);
+	db.readable = true;
+	let lock = true;
+	const d = new FbsdIdbBlockDevice(db, "fbsd-disk:unit", SIZE, [], () => { lock = false; });
+	d.write(0, [block(1), block(2)]);
+	await d.flush();
+	d.cache.clear();	// block 1 is in the store only
+	d.write(0, [block(3)]);
+	const first = await d.close({ keep: true });
+	const heldAfter = lock && !db.closed;
+	const image = await d.exportImage({ current: true });
+	const second = await d.close({ keep: true });
+	got.kept_open = { first: first.saved, heldAfter, image: [image[0], image[4096], image[8192]], second: second.saved, stored: db.store.get(0)[0], closed: db.closed && !lock };
+	checks.kept_open = JSON.stringify(got.kept_open) === JSON.stringify({ first: false, heldAfter: true, image: [3, 2, 0], second: true, stored: 3, closed: true });
+}
+
+{
+	let seed = 1;
+	const rnd = (k) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >>> 8) % k; };
+	const db = mockDb(Array.from({ length: 400 }, (_, i) => (i % 5 === 2 ? "abort" : "ok")));
+	db.readable = true;
+	const d = disk(db);
+	d.cacheBlocks = 16;
+	const model = new Uint8Array(SIZE);
+	const busy = new Set();
+	let wrong = 0, most = 0, ops = 0;
+	for (let i = 0; i < 6000; i++) {
+		const off = rnd(SIZE / 512 - 40) * 512, len = (1 + rnd(40)) * 512;
+		const range = []; for (let s = off; s < off + len; s += 512) range.push(s);
+		if (range.some((s) => busy.has(s))) { await sleep(0); continue; }	// overlapping I/O has no order
+		for (const s of range) busy.add(s);
+		ops++;
+		const end = () => { for (const s of range) busy.delete(s); };
+		if (rnd(3) === 0) {
+			const data = new Uint8Array(len).fill(1 + rnd(255));
+			model.set(data, off);
+			void Promise.resolve(d.write(off, [data])).then(end);
+		} else {
+			const v = new Uint8Array(len);
+			void Promise.resolve(d.read(off, [v])).then(() => { if (!eq(v, model.subarray(off, off + len))) wrong++; end(); });
+		}
+		if (rnd(40) === 0) d.flush().catch(() => {});
+		if (rnd(200) === 0) { while (busy.size) await sleep(1); await d.flush().catch(() => {}); if (!d.dirty.size && !d.saving) most = Math.max(most, d.cache.size); }
+	}
+	while (busy.size) await sleep(1);
+	const same = eq(await d.exportImage({ current: true }), model);
+	const res = await d.close();
+	const stored = new Uint8Array(SIZE);
+	for (const [k, v] of db.store) stored.set(v, k * 4096);
+	got.cache_limit = { ops, wrong, most_clean: most, same, saved: res.saved, stored_same: eq(stored, model) };
+	checks.cache_limit = ops > 2000 && wrong === 0 && most > 0 && most <= 16 && same && res.saved && got.cache_limit.stored_same;
 }
 
 {

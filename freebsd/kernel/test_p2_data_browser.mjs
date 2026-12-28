@@ -7,7 +7,7 @@
 // bin/serve_browser.mjs, in headless Chromium and types into the page
 // (CDP keyboard; terminal text read from the DOM), with its default data disk:
 //   first      a new browser: the page writes the bundle's template into
-//              the new disk, dataup mounts it (noatime, never formatting), HOME is /data/home, and the bar says /data is saved
+//              the new disk, dataup mounts it (noatime, never formatting), HOME is /data/home, and the bar says /data is kept
 //   install    fbsd-pkg installs sed and awk from the page's /pkg/, and
 //              they run; a file is written in HOME
 //   tab        a terminal tab's login shell has the same HOME and PATH
@@ -39,6 +39,10 @@
 //   frozen     the page frozen and resumed: its guest goes on and still saves
 //   save_fails every IndexedDB save aborts: the bar says so, and once saves work
 //              again it says saved and the file survives a killed page
+//   unsaved    every save aborts, also the last one after a halt: the bar says so and
+//              offers Export and Save again. The exported image has the last write
+//              (the bundle's Node CLI boots it and reads the file); once saves work,
+//              Save again saves it, and the next boot has it
 //   slow_store  saves that take 8 s: the hidden page's full sync times out, a second
 //              page gets no disk meanwhile, and a later sync says ok and is true
 //   quota      the browser's quota is cut below what is used, then a 4 MiB write:
@@ -128,13 +132,14 @@ async function cdp(url) {
 	const ws = new WebSocket(url);
 	await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error("ws error")); });
 	let id = 1; const pending = new Map(); const listeners = new Map();
+	ws.onclose = () => { for (const p of pending.values()) p.rej(new Error("DevTools connection closed")); pending.clear(); };
 	ws.onmessage = (ev) => {
 		const m = JSON.parse(String(ev.data));
 		if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.rej(new Error(m.error.message)) : p.res(m.result); }
 		else if (m.method) for (const fn of listeners.get(m.method) ?? []) fn(m.params);
 	};
 	return {
-		send: (method, params = {}) => new Promise((res, rej) => { const i = id++; pending.set(i, { res, rej }); ws.send(JSON.stringify({ id: i, method, params })); }),
+		send: (method, params = {}) => new Promise((res, rej) => { const i = id++; if (ws.readyState !== WebSocket.OPEN) return rej(new Error("DevTools connection closed")); pending.set(i, { res, rej }); ws.send(JSON.stringify({ id: i, method, params })); }),
 		on: (method, fn) => { if (!listeners.has(method)) listeners.set(method, []); listeners.get(method).push(fn); },
 		close: () => { try { ws.close(); } catch {} },
 	};
@@ -153,6 +158,7 @@ async function openPage(query, { browserContextId, before } = {}) {
 	const { targetId } = await browser.send("Target.createTarget", { url: "about:blank", browserContextId });
 	const page = await cdp(`ws://${devtools}/devtools/page/${targetId}`);
 	await page.send("Page.enable");
+	await page.send("Inspector.enable");
 	await page.send("Runtime.enable");
 	await page.send("Network.enable");
 	page.on("Runtime.exceptionThrown", (p) => pageExceptions.push(p.exceptionDetails?.exception?.description ?? p.exceptionDetails?.text));
@@ -208,6 +214,12 @@ async function openPage(query, { browserContextId, before } = {}) {
 		await waitFor("halt status", async () => /exited: halt \(code 0\)/.test(await ev("document.body.innerText")), 60000);
 	};
 	p.close = async () => { page.close(); await browser.send("Target.closeTarget", { targetId }); };
+	// Kill the renderer: the page gets no event.
+	p.crash = async () => {
+		const crashed = new Promise((r) => page.on("Inspector.targetCrashed", () => r(true)));
+		page.send("Page.crash").catch(() => {});
+		if (!(await Promise.race([crashed, sleep(10000)]))) throw new Error("the page did not crash");
+	};
 	pages.push(p);
 	return p;
 }
@@ -229,7 +241,7 @@ try {
 	const seeded = !got.first.made_fs && got.first.template_fetches.join() === "200";
 	const mnt = await a.run(CON, "/sbin/mount");
 	got.first.mount = (mnt.out.match(/^.* on \/data .*$/m) ?? [])[0];
-	checks.first = seeded && /noatime/.test(got.first.mount ?? "") && got.first.mounted && got.first.label === "/data saved in this browser" && /HOME=\/data\/home:\/data\/home/.test(r.out);
+	checks.first = seeded && /noatime/.test(got.first.mount ?? "") && got.first.mounted && got.first.label === "/data is kept in this browser" && /HOME=\/data\/home:\/data\/home/.test(r.out);
 
 	const t0 = Date.now();
 	r = await a.run(CON, "fbsd-pkg install sed awk", 180000);
@@ -277,7 +289,7 @@ try {
 	await k.boot();
 	const kt = await k.text(CON);
 	const kn = await k.run(CON, 'read -r v < note; printf "%s=%s:%s\\n" NOTE "$v" "$(pwd)"; echo abc | sed s/b/X/');
-	got.killed = { made_fs: /dataup: made a file system/.test(kt), untouched: /left untouched/.test(kt), mounted: /dataup: \/dev\/wd0 on \/data/.test(kt) };
+	got.killed = { made_fs: /dataup: made a file system/.test(kt), untouched: /dataup: .* not mounted/.test(kt), mounted: /dataup: \/dev\/wd0 on \/data/.test(kt) };
 	checks.killed = !got.killed.made_fs && !got.killed.untouched && got.killed.mounted && /NOTE=kept-across-reboots:\/data\/home\naXc$/.test(kn.out);
 	// The page goes away while the guest creates, renames and removes files
 	// in a loop: the next boot's fsck_ffs -p repairs what it left (the
@@ -290,7 +302,7 @@ try {
 	await kb.boot();
 	const kbt = await kb.text(CON);
 	const kbn = await kb.run(CON, 'read -r v < note; printf "%s=%s\\n" NOTE "$v"; echo W=$(echo w/m.*)');
-	got.killed_busy = { untouched: /left untouched/.test(kbt), mounted: /dataup: \/dev\/wd0 on \/data/.test(kbt), files: (kbn.out.match(/^W=(.*)$/m) ?? [])[1]?.split(" ").filter((x) => /^w\/m\.\d+$/.test(x)).length ?? 0 };
+	got.killed_busy = { untouched: /dataup: .* not mounted/.test(kbt), mounted: /dataup: \/dev\/wd0 on \/data/.test(kbt), files: (kbn.out.match(/^W=(.*)$/m) ?? [])[1]?.split(" ").filter((x) => /^w\/m\.\d+$/.test(x)).length ?? 0 };
 	checks.killed_busy = !got.killed_busy.untouched && got.killed_busy.mounted && got.killed_busy.files > 0 && /NOTE=kept-across-reboots/.test(kbn.out);
 	await kb.close();
 
@@ -300,14 +312,13 @@ try {
 	await v.run(CON, "rm -rf w; echo while-hidden > hidden.txt");
 	await v.ev(`Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" }); document.dispatchEvent(new Event("visibilitychange"))`);
 	await sleep(500);
-	v.page.send("Page.crash").catch(() => {});
-	await sleep(500);
+	await v.crash();
 	await v.close();
 	const v2 = await openPage("");
 	await v2.boot();
 	const hv = await v2.run(CON, 'read -r v < hidden.txt; printf "%s=%s\\n" HIDDEN "$v"');
 	got.hidden = { label: await v2.diskLabel(), kept: /HIDDEN=while-hidden/.test(hv.out) };
-	checks.hidden = got.hidden.kept && got.hidden.label === "/data saved in this browser";
+	checks.hidden = got.hidden.kept && got.hidden.label === "/data is kept in this browser";
 
 	got.reload_now = { labels: [], mounted: 0, kept: 0 };
 	for (let i = 0; i < 5; i++) {
@@ -323,7 +334,7 @@ try {
 		const kept = await v2.run(CON, `read -r v < r${i}; printf "%s=%s\\n" KEPT "$v"`);
 		if (new RegExp(`KEPT=now${i}`).test(kept.out)) got.reload_now.kept++;
 	}
-	checks.reload_now = got.reload_now.mounted === 5 && got.reload_now.labels.every((l) => l === "/data saved in this browser");
+	checks.reload_now = got.reload_now.mounted === 5 && got.reload_now.labels.every((l) => l === "/data is kept in this browser");
 
 	await v2.run(CON, "echo before-leaving > back.txt");
 	await sleep(8000);
@@ -343,8 +354,7 @@ try {
 	const crashAndRead = async (p, file) => {
 		await p.ev(hide);
 		await sleep(1000);
-		p.page.send("Page.crash").catch(() => {});
-		await sleep(500);
+		await p.crash();
 		await p.close();
 		const q = await openPage("");
 		await q.boot();
@@ -354,7 +364,7 @@ try {
 	await v2.run(CON, "echo after-return > /data/home/after.txt");
 	let [w, value] = await crashAndRead(v2, "after.txt");
 	got.back.after_return = value;
-	checks.back = got.back.kept && got.back.label === "/data saved in this browser" && value === "after-return";
+	checks.back = got.back.kept && got.back.label === "/data is kept in this browser" && value === "after-return";
 
 	await w.ev("window.__old = true");
 	await w.page.send("Page.navigate", { url: `${origin}/candidate-boot.json` });
@@ -370,7 +380,7 @@ try {
 	if (!taken.restored_from_cache) await w.boot();
 	await w.waitFor("disk label (back)", async () => (await w.diskLabel()) !== null, 10000);
 	taken.back = await w.diskLabel();
-	const SAVED = "/data saved in this browser", OPEN = "/data is open in another tab: not saved here";
+	const SAVED = "/data is kept in this browser", OPEN = "/data is open in another tab: not saved here";
 	got.back_taken = taken;
 	checks.back_taken = taken.other === OPEN ? taken.restored_from_cache && taken.back === SAVED
 		: taken.other === SAVED && !taken.restored_from_cache && taken.back === OPEN;
@@ -427,8 +437,7 @@ try {
 	await sleep(9000);	// the slow save that is under way
 	const later = await hiddenSync(w);
 	got.slow_store.later = later.ok ? "ok" : later.reason;
-	w.page.send("Page.crash").catch(() => {});
-	await sleep(500);
+	await w.crash();
 	await w.close();
 	w = await openPage("");
 	await w.boot();
@@ -448,8 +457,7 @@ try {
 	got.quota.after = await w.waitFor("the bar to recover (quota)", async () => { const l = await w.diskLabel(); return l === SAVED ? l : null; }, 45000).catch(() => w.diskLabel());
 	const qs = await hiddenSync(w);
 	got.quota.sync = qs.ok ? "ok" : qs.reason;
-	w.page.send("Page.crash").catch(() => {});
-	await sleep(500);
+	await w.crash();
 	await w.close();
 	w = await openPage("");
 	await w.boot();
@@ -468,18 +476,63 @@ try {
 	checks.frozen = value === "after-freeze" && got.frozen.before;
 
 	await w.ev(`{ const real = IDBDatabase.prototype.transaction; window.__restoreIdb = () => { IDBDatabase.prototype.transaction = real; };
-		IDBDatabase.prototype.transaction = function (s, m, o) { const tx = real.call(this, s, m, o); if (m === "readwrite") setTimeout(() => { try { tx.abort(); } catch {} }, 0); return tx; }; }`);
+		IDBDatabase.prototype.transaction = function (s, m, o) { const tx = real.call(this, s, m, o); if (m === "readwrite") queueMicrotask(() => { try { tx.abort(); } catch {} }); return tx; }; }`);
 	await w.run(CON, "echo while-failing > fail.txt");
 	await w.ev(hide);
 	got.save_fails = {};
 	got.save_fails.while = await w.waitFor("the bar to say so", async () => { const l = await w.diskLabel(); return /not being saved/.test(l ?? "") ? l : null; }, 20000).catch(async () => w.diskLabel());
 	await w.ev("window.__restoreIdb()");
-	got.save_fails.after = await w.waitFor("the bar to recover", async () => { const l = await w.diskLabel(); return l === "/data saved in this browser" ? l : null; }, 40000).catch(async () => w.diskLabel());
+	got.save_fails.after = await w.waitFor("the bar to recover", async () => { const l = await w.diskLabel(); return l === "/data is kept in this browser" ? l : null; }, 40000).catch(async () => w.diskLabel());
 	await sleep(2000);
 	[w, value] = await crashAndRead(w, "fail.txt");
 	got.save_fails.kept = value;
-	checks.save_fails = /not being saved/.test(got.save_fails.while ?? "") && got.save_fails.after === "/data saved in this browser" && value === "while-failing";
+	checks.save_fails = /not being saved/.test(got.save_fails.while ?? "") && got.save_fails.after === "/data is kept in this browser" && value === "while-failing";
 	await w.close();
+
+	{
+		const u = await openPage("");
+		await u.boot();
+		await u.run(CON, "echo stored-before > u1.txt");
+		const s1 = await hiddenSync(u);
+		await u.ev(`{ const real = IDBDatabase.prototype.transaction; window.__restoreIdb = () => { IDBDatabase.prototype.transaction = real; };
+			IDBDatabase.prototype.transaction = function (s, m, o) { const tx = real.call(this, s, m, o); if (m === "readwrite") queueMicrotask(() => { try { tx.abort(); } catch {} }); return tx; }; }`);
+		await u.run(CON, "echo only-in-memory > u2.txt");
+		await u.halt();
+		const has = (l) => u.ev(`!!document.querySelector('[aria-label="${l}"]')`);
+		const g = got.unsaved = { before: s1.ok, label: await u.diskLabel(), export: await has("Export /data"), import: await has("Import /data") };
+		const dir = path.join(tmpDir, "unsaved");
+		mkdirSync(dir, { recursive: true });
+		await browser.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dir, eventsEnabled: true });
+		await u.click('[aria-label="Export /data"]');
+		const file = path.join(dir, "freebsd-data.img");
+		await u.waitFor("the unsaved disk's image", async () => existsSync(file) && statSync(file).size === 64 * 1024 * 1024, 60000);
+		await sleep(500);
+		const cli = await new Promise((r) => {
+			const p = spawn(process.execPath, [path.join(bundleRoot, "bin/run_node.mjs"), "--interactive", "--data", file, "--no-net", "--timeout", "60",
+				"--input", "\\n{1}read -r a < u1.txt; read -r b < u2.txt; echo GOT=$a,$b{1}\\nkill -USR2 1\\n"], { stdio: ["ignore", "pipe", "pipe"] });
+			let out = "";
+			for (const st of [p.stdout, p.stderr]) st.on("data", (b) => (out += b));
+			p.on("close", (code) => r({ code, out }));
+		});
+		g.cli = { code: cli.code, files: (cli.out.match(/^GOT=(.*?)\r?$/m) ?? [])[1] ?? cli.out.slice(-600) };
+		await u.click('[aria-label="Save /data again"]');
+		await sleep(3000);
+		g.still = await u.diskLabel();
+		await u.ev("window.__restoreIdb()");
+		await u.click('[aria-label="Save /data again"]');
+		g.after = await u.waitFor("the bar to say it is kept", async () => { const l = await u.diskLabel(); return l === "/data is kept in this browser" ? l : null; }, 20000).catch(() => u.diskLabel());
+		g.import_after = await u.waitFor("Import", () => has("Import /data"), 5000).catch(() => false);
+		await u.close();
+		const v = await openPage("");
+		await v.boot();
+		const rd = await v.run(CON, 'read -r a < u1.txt; read -r b < u2.txt; printf "%s=%s\\n" KEPT "$a,$b"; rm u1.txt u2.txt');
+		g.kept = (rd.out.match(/^KEPT=(.*)$/m) ?? [])[1];
+		await v.halt();
+		await v.close();
+		const want = "stored-before,only-in-memory", bad = /^\/data: the last writes are not saved/;
+		checks.unsaved = g.before && bad.test(g.label ?? "") && g.export && !g.import && g.cli.code === 0 && g.cli.files === want
+			&& bad.test(g.still ?? "") && g.after === "/data is kept in this browser" && g.import_after && g.kept === want;
+	}
 
 	// Another browser profile, whose first template download fails.
 	const { browserContextId } = await browser.send("Target.createBrowserContext");
@@ -495,7 +548,7 @@ try {
 	await t2.boot();
 	got.no_template.next = { label: await t2.diskLabel(), mounted: /dataup: \/dev\/wd0 on \/data/.test(await t2.text(CON)) };
 	checks.no_template = /^no \/data, nothing is saved: ./.test(got.no_template.label ?? "") && got.no_template.no_disk
-		&& got.no_template.next.mounted && got.no_template.next.label === "/data saved in this browser";
+		&& got.no_template.next.mounted && got.no_template.next.label === "/data is kept in this browser";
 	await t2.close();
 	await browser.send("Target.disposeBrowserContext", { browserContextId });
 	// A write and a halt on one line, well within the disk's 1 s automatic save:
@@ -509,7 +562,7 @@ try {
 	const k2 = await openPage("");
 	await k2.boot();
 	const hn = await k2.run(CON, 'read -r v < now.txt; printf "%s=%s\\n" NOW "$v"; rm -f now.txt');
-	checks.halt_now = /NOW=halted-at-once/.test(hn.out) && /saved in this browser/.test(got.halt_now_label ?? "");
+	checks.halt_now = /NOW=halted-at-once/.test(hn.out) && /kept in this browser/.test(got.halt_now_label ?? "");
 	// Export: no button while the system runs; after a halt, the whole disk.
 	got.export_while_running = await k2.ev(`!!document.querySelector('[aria-label="Export /data"]')`);
 	await k2.halt();
@@ -565,7 +618,7 @@ got.page_exceptions = pageExceptions;
 got.http_errors = httpErrors;
 got.off_origin_requests = offOrigin;
 checks.clean = pageExceptions.length === 0 && httpErrors.length === 0 && offOrigin.length === 0;
-const names = ["first", "install", "tab", "reload", "root", "locked", "killed", "killed_busy", "hidden", "reload_now", "back", "back_taken", "synced_reload", "slow_store", "quota", "frozen", "save_fails", "no_template", "halt_now", "export", "import", "off", "clean"];
+const names = ["first", "install", "tab", "reload", "root", "locked", "killed", "killed_busy", "hidden", "reload_now", "back", "back_taken", "synced_reload", "slow_store", "quota", "frozen", "save_fails", "unsaved", "no_template", "halt_now", "export", "import", "off", "clean"];
 for (const n of names) checks[n] = checks[n] === true;
 const report = {
 	test: "p2_data_browser",

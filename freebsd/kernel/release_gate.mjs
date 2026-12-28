@@ -8,7 +8,7 @@
 // Consumes independent component gate reports ONLY when cryptographic hashes match:
 //   1. Bundle hygiene & explicit distribution allowlist (no symlinks, no unlisted
 //      files, no PLAN.md / legacy GPL / dev-control / el0-test / omitted NSH assets)
-//   2. Host exact-MIT 44-file static closure + Wasm 17-import / 5-export policy
+//   2. Host exact-MIT 44-file static closure + Wasm 26-import / 5-export policy
 //   3. Complete bundled verbatim LICENSES/ texts and NOTICES.txt
 //   4. SPDX 2.3 + CycloneDX 1.5 SBOM completeness, exact SHA-256, zero GPL/unknown,
 //      AND exact match against dynamically derived component SPDX grant expressions

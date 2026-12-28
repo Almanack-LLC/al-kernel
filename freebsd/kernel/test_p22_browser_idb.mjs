@@ -18,6 +18,8 @@ import { stripTypeScriptTypes } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { KERNEL } from "./evidence.mjs";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 import { resolveAuditedJsFile } from "./host_allowlist.mjs";
@@ -25,7 +27,7 @@ import { FbsdIdbBlockDevice } from "./fbsd_idb_disk.mjs";
 
 const ROOT = path.resolve(HERE, "../..");
 
-const KERNEL_PATH = path.join(HERE, "out/kernel32.wasm");
+const KERNEL_PATH = KERNEL;
 const argOf = (flag) => { const i = process.argv.indexOf(flag); return i > 0 ? process.argv[i + 1] : null; };
 const P22_ROOT_PATH = argOf("--root") ? path.resolve(argOf("--root")) : path.join(ROOT, "vendor/freebsd-root/15.2.0/bootstrap-interactive-p22/root-interactive.tar");
 const IDB_DISK_PATH = path.join(HERE, "fbsd_idb_disk.mjs");
@@ -556,7 +558,7 @@ async function main() {
 		mkdirSync(path.dirname(REPORT_OUT), { recursive: true });
 		writeFileSync(REPORT_OUT, JSON.stringify(report, null, 2) + "\n", "utf8");
 		console.log(JSON.stringify(report, null, 2));
-		process.exit(report.passed ? 0 : 1);
+		process.exitCode = report.passed ? 0 : 1;	// exit() here would leave Chrome running
 	} finally {
 		await chrome.close();
 		await new Promise((r) => server.close(r));
@@ -564,7 +566,7 @@ async function main() {
 	}
 }
 
-main().catch((err) => {
+main().then(() => process.exit(), (err) => {
 	console.error(err);
 	process.exit(1);
 });

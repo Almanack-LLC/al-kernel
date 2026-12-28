@@ -55,12 +55,12 @@
   "kernel_gate": {
     "kernel64_sha256": "952b151d1a80b77976e90f75ac7011d3c778c0c830fb97ecfde27634aa90a162",
     "kernel32_sha256": "8b2a73dc912a00759f821c735c492a3d2d75c14d6703d6d33b01612d2b50dedb",
-    "gate_summary_sha256": "aebae0761de0e75a20b77c3d33791a45956a30b2afd367b9f6f2de79d1a32606",
+    "gate_summary_sha256": "0bdd3f8ee2b4253f0af4e2e9fbc2b3a61983d6b739adc6233c9a32d43e7fe553",
     "derivation": {
       "schema": "kernel-derivation/1",
       "derived_sha256": "ff14d95f9efbae2afb072204b27a23314eb7058fc1f1327b573fb4b1517b43c0",
       "derived_bytes": 3397406,
-      "summary_sha256": "fda2b266a069ac607323ee3a9729423739067422fee8b8b6abb9e64dab993406",
+      "summary_sha256": "7326c3999ffd01a4ae6e7b91d2042f8292b2d36d1bca6d9522268934d4d1d7cd",
       "tool": "wasi_sdk_34.llvm_objcopy_sha256",
       "flags": [
         "--strip-debug"
@@ -69,7 +69,7 @@
   },
   "pkgset": {
     "comment": "fbsd-pkg's package set (freebsd/root/build.sh pkgset), shipped at pkg/ in the interactive bundle: its closure summary.json (release_gate.mjs gate 8).",
-    "gate_summary_sha256": "80ab08cb7d5dd1014b9f6ff5c7363e093b082d0c43b5cfc75a5258ef4b7186d0"
+    "gate_summary_sha256": "61ca80a9d2ddf9884ad6120b30d9741ab04b4d90d5a5bcde106f84fbc7a2c7f7"
   },
   "data_disk": {
     "comment": "The data disk template (freebsd/root/build.sh datadisk: makefs of freebsd/root/datadisk.spec, 64 MiB UFS2, every inode block marked initialized by freebsd/root/datadisk-inodes.py), shipped at disk/kwdata-ufs.img.gz in the interactive bundle; the page writes it into a new, empty disk store.",
@@ -80,11 +80,11 @@
   "root_gate": {
     "minimal": {
       "initrd_sha256": "00deff6cdbd0e6622aa3261f8cdef31daaea62b808eb7f5381c46909c405a6f1",
-      "gate_summary_sha256": "14ea3001b05f9870e47f241bbeed5faef59c41f9cea1e76b3a3235b467e20b43"
+      "gate_summary_sha256": "26d80f4a8781cfcef1a40ce6e6ba833cebc24177df4eefbab7ae94ab2cd9d0cc"
     },
     "interactive": {
-      "initrd_sha256": "632c1795cfc16caba32fd1c914b582c3d2b82d0c2aaeed69fa07b7eb7d1aded7",
-      "gate_summary_sha256": "3e9e5ea110b0b9be6274208e8b641060d56e436284c12ecf727d4c5b263f14a5"
+      "initrd_sha256": "96ad7bf7c855b6488bc9aa6b3725a45743d143bdaf07bbbd32ae409004fc6a4e",
+      "gate_summary_sha256": "e6d463ec8aed989fc49509d3679742330f632e74072c768df39980a47cc62f3e"
     }
   },
   "nsh_web": {
@@ -95,8 +95,8 @@
     "cargo_lock_sha256": "7727806ca4b7068fa8762efe2b30a6e4bde9986e142aee5b8ae6e138138eb031",
     "patch_file": "../nsh-license/patches/0001-web-terminal-page.patch",
     "patch_sha256": "bcfe24dbdda05e0771df2c2157b2b049566707edef330178e1c3cd767b8c756b",
-    "build_provenance_sha256": "436b615e0c6e9197891777bd8fc0bf6750754532be346d463c03d0a6b62c31c8",
-    "cli_sha256": "9fe56c437f1ae09a1757d12e0a6483940ba4a6fc844a766fd5eb555f0cabb6e6",
+    "build_provenance_sha256": "49fa140c5f43d9085ba5583ae51ae713c04dd5debf50c622c8c1e38c7411c47d",
+    "cli_sha256": "9d3a709d6c44e0f27c5aa6ce169a4b6c6ab06d6c51079de2e7858ae54cafe5c6",
     "nsh_browser_wasm_sha256": "9fa21afb4d802a06dc4d710c11198defb6fb48c1580741cf9e911284e5e43079",
     "nsh_runtime_js_sha256": "a122fbd27531044ce91722187527219182510d2291cf19355202d1ac5734e95d",
     "shipped_nsh_wasm_sha256": "a305d0613773ce5e2bbdb54f2dff779cc99bb5c9e2aba11b6ec6e34850d44513",
@@ -104,8 +104,8 @@
     "browser_loader_file_count": 30,
     "browser_loader_tree_sha256": "2c9cbe40aab0fc6e783eb18867ec39c4298a05b04fc313fcbfe865b0756be311",
     "package_file_count": 108,
-    "gate_summary_sha256": "892b9c11fd546d576a48bcb67225d1373cd35e91201f6efaf713aaebe2d1af41",
-    "gate_files_tsv_sha256": "c724ff7f87863cd713365acfee1656a705d598567f863a77839d298cfce2d542"
+    "gate_summary_sha256": "1526c70dc81c3253f8b1e5cf97044cf70a61d0f775f717a188eba65d240a8f01",
+    "gate_files_tsv_sha256": "7ab524dd4d453af7709753a5632bea1335c9b3d2c0d93f910c2a1521ce323f66"
   },
   "sbom_schemas": {
     "validator": {

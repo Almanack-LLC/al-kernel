@@ -57,7 +57,7 @@
   "initrd": {
     "file": "root-interactive.tar",
     "bytes": 29153280,
-    "sha256": "632c1795cfc16caba32fd1c914b582c3d2b82d0c2aaeed69fa07b7eb7d1aded7",
+    "sha256": "96ad7bf7c855b6488bc9aa6b3725a45743d143bdaf07bbbd32ae409004fc6a4e",
     "root_closure_gate": "root_closure_and_final_elf_binding_passed_nsh_pending"
   }
 }

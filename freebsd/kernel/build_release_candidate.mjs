@@ -42,6 +42,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 
+import * as evidence from "./evidence.mjs";
 import { AUDITED_JS_CORE_FILES, auditNodeHostClosure, resolveAuditedJsFile } from "./host_allowlist.mjs";
 import { buildHostContractDocument } from "./host_contract.mjs";
 import {
@@ -69,17 +70,11 @@ function getArg(flag) {
 
 const outDir = path.resolve(getArg("--out") ?? process.env.FBSD_RELEASE_CANDIDATE_OUT ?? path.join(OUT, "release-candidate"));
 const manifestPath = path.resolve(getArg("--manifest") ?? path.join(HERE, "candidate_manifest_stock.json"));
-const wasmPath = path.resolve(getArg("--wasm") ?? path.join(OUT, "kernel32.wasm"));
-const initrdPath = path.resolve(getArg("--initrd") ?? "/tmp/freebsd-root-p0/out/bootstrap/root-src.tar");
-const nshDir = path.resolve(getArg("--nsh-dir") ?? path.join(OUT, "nsh-candidate"));
-const defaultKernelGateNoticesDir = path.join(ROOT, "vendor/freebsd-kernel-audit/952b151d-8b2a73dc/report-notices");
-const defaultKernelGateDir = path.join(ROOT, "vendor/freebsd-kernel-audit/ceceb2c1-73869b6d/report");
-const kernelGateDir = getArg("--kernel-gate-dir") ?? (
-	existsSync(path.join(defaultKernelGateNoticesDir, "summary.json"))
-		? defaultKernelGateNoticesDir
-		: (existsSync(path.join(defaultKernelGateDir, "summary.json")) ? defaultKernelGateDir : null)
-);
-const rootClosureDir = getArg("--root-closure-dir") ?? (existsSync("/tmp/freebsd-root-p0/out/bootstrap/closure/summary.json") ? "/tmp/freebsd-root-p0/out/bootstrap/closure" : null);
+const wasmPath = path.resolve(getArg("--wasm") ?? evidence.KERNEL);
+const initrdPath = path.resolve(getArg("--initrd") ?? evidence.MINIMAL_ROOT);
+const nshDir = path.resolve(getArg("--nsh-dir") ?? evidence.NSH_CANDIDATE);
+const kernelGateDir = getArg("--kernel-gate-dir") ?? evidence.KERNEL_GATE;
+const rootClosureDir = getArg("--root-closure-dir") ?? evidence.MINIMAL_CLOSURE;
 // The package set fbsd-pkg installs (freebsd/root/build.sh pkgset: files/, closure/, MANIFEST.tsv),
 // shipped at pkg/ for the interactive root only; release_gate.mjs gate 8 checks it.
 const pkgsetDir = getArg("--pkgset-dir") ?? null;
@@ -87,7 +82,7 @@ const pkgsetDir = getArg("--pkgset-dir") ?? null;
 // disk/ for the interactive root only and pinned in PIN.json data_disk; the page writes it
 // into a new, empty disk store, so the guest never formats one (unkernel's template).
 const dataDiskTemplate = getArg("--data-disk-template") ?? null;
-const nshGateDir = getArg("--nsh-gate-dir") ?? (existsSync(path.join(ROOT, "vendor/nsh-audit/0.9.0-24aaed6/terminal-page/gate-2026-12-24/summary.json")) ? path.join(ROOT, "vendor/nsh-audit/0.9.0-24aaed6/terminal-page/gate-2026-12-24") : null);
+const nshGateDir = getArg("--nsh-gate-dir") ?? evidence.NSH_GATE;
 
 const kernelWork = process.env.FBSD_KERNEL_WORK || "/private/tmp/freebsd-kernel-p0";
 const rustupDir = process.env.FBSD_RUSTUP_HOME || "/tmp/armuser-wasm64-p0/rustup";
@@ -121,7 +116,7 @@ if (!verified.initrdBytes || !verified.initrdSha256) {
 // that derived module and --kernel-derivation-dir must hold its kernel-derivation/1 report.
 // The kernel gate report then describes the gated original (gatedWasmSha); release_gate.mjs
 // re-verifies the derivation authoritatively.
-const kernelDerivationDir = getArg("--kernel-derivation-dir") ?? null;
+const kernelDerivationDir = getArg("--kernel-derivation-dir") ?? evidence.KERNEL_DERIVATION;
 let gatedWasmSha = verified.wasmSha256;
 if (pin.kernel_gate?.derivation) {
 	if (!kernelDerivationDir) throw new Error("PIN.json pins kernel_gate.derivation: --kernel-derivation-dir is required");
@@ -335,7 +330,7 @@ const VERBATIM_LICENSE_SPECS = [
 	},
 	{
 		dest: "LICENSES/FREEBSD-15.2-COPYRIGHT.txt",
-		primarySrc: "/tmp/freebsd-root-p0/src-15.2.0/COPYRIGHT",
+		primarySrc: null,
 		gateSrc: rootClosureDir ? path.join(rootClosureDir, "notices", "files", "COPYRIGHT") : null,
 		gateSource: "root",
 		gateNoticeKey: "notices/files/COPYRIGHT",
@@ -880,8 +875,11 @@ export async function verifyHostEngineForBundle(hostContract) {
 // root's /.profile mounts on /data (dataup) with HOME=/data/home. A missing
 // FILE is made from this bundle's template (disk/kwdata-ufs.img.gz, an empty
 // UFS2), as unkernel's --data is: the guest never formats a disk, and without
-// the template the system boots without /data. FILE.lock
-// keeps a second process from opening it (that one boots without /data).
+// the template the system boots without /data. One process
+// at a time has FILE, by any name: another one boots without /data. On macOS and
+// FreeBSD the system locks it and unlocks it when its process dies; elsewhere,
+// and on a file system that cannot (a VM's shared folder), FILE.lock does, and one left by a killed process is yours to remove. A FILE
+// with a second hard link is refused.
 // Halt with \`kill -USR2 1\` (or poweroff) to unmount it clean. Ctrl-] and
 // SIGINT, SIGTERM and SIGHUP first have the guest save what it has written
 // (js/fbsd/full-sync.mjs, at most 5 seconds; a second one quits at once, but
@@ -988,7 +986,7 @@ async function nodeDataDisk(file) {
 		}
 	}
 	const opened = openFbsdFileDisk(path.resolve(file), { template, sizeBytes: DATA_DISK_BYTES });
-	if (opened.locked) process.stderr.write(\`[host] \${file} is open in another process, or \${file}.lock is left over (remove it if no process has the disk): booting without /data\\n\`);
+	if (opened.locked) process.stderr.write(\`[host] \${file} is open in another process\${opened.lockFile ? \`, or \${opened.lockFile} is left over (remove it if no process has the disk)\` : ""}: booting without /data\\n\`);
 	else if (opened.created) process.stderr.write(\`[host] made \${file} (from the bundle's template)\\n\`);
 	return opened;
 }
@@ -2168,9 +2166,19 @@ node bin/smoke_browser.mjs
 		nshGateDir,
 		pkgsetClosureDir: pkgsetDir ? path.join(pkgsetDir, "closure") : null,
 	});
-	// Normalize bundle_dir to portable "." so no temporary staging path is embedded.
+	// The shipped report does not say where it was made: bundle_dir is ".", and the
+	// reports' paths are relative to the directory that holds them all.
+	const reportDirs = [kernelGateDir, kernelDerivationDir, rootClosureDir, nshGateDir].map((d) => path.resolve(d).split(path.sep));
+	let common = 0;
+	while (reportDirs.every((d) => common < d.length - 1 && d[common] === reportDirs[0][common])) common++;
+	const base = reportDirs[0].slice(0, common).join(path.sep) || path.sep;
+	const portable = (_, v) => {
+		if (typeof v !== "string" || !path.isAbsolute(v)) return v;
+		const rel = path.relative(base, v);
+		return rel.startsWith("..") ? path.basename(v) : rel;
+	};
 	const shippedGateReport = { ...gateReport, bundle_dir: "." };
-	writeFileSync(path.join(stageDir, "gates", "aggregate_gate_report.json"), JSON.stringify(shippedGateReport, null, 2) + "\n");
+	writeFileSync(path.join(stageDir, "gates", "aggregate_gate_report.json"), JSON.stringify(shippedGateReport, portable, 2) + "\n");
 	writeFileSync(path.join(stageDir, MARKER_NAME), "al-kernel-freebsd-release-candidate-v1\n");
 
 	// 7. Atomic swap into outDir.

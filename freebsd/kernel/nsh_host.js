@@ -3,7 +3,7 @@
 //
 // Candidate web.host for the FreeBSD/Wasm NSH Terminal app (freebsd/nsh/App.tsx).
 // Boots the candidate FreeBSD/Wasm kernel + tarfs initrd using ONLY the
-// allowlisted 41-file MIT host runtime (/js/core/kernel.ts, /js/core/net.ts,
+// allowlisted 44-file MIT host runtime (/js/core/kernel.ts, /js/core/net.ts,
 // /js/core/net-fetch.ts, /js/core/net-wisp.ts, /js/fbsd/tty-host.mjs,
 // /js/fbsd/idb-disk.mjs) and /candidate-boot.json served by
 // freebsd/kernel/serve_candidate.mjs (no legacy dev-control assets).
@@ -26,7 +26,9 @@
 // The state goes to the app as freebsd.disk {state, error?}: "off", "on",
 // "locked", "unseeded" (a new disk could not be made: none), "failing" (automatic saves fail and are retried) or "unsaved"
 // (the final save after the kernel exited failed). freebsd.exit is posted
-// only after that final save. After the kernel has exited (a halt unmounts /data clean),
+// only after that final save. If it fails, the page keeps the disk open with
+// the unsaved writes: freebsd.disk.retry tries again, and an export has them.
+// After the kernel has exited (a halt unmounts /data clean),
 // freebsd.disk.export downloads the disk whole (freebsd-data.img), and
 // freebsd.disk.import replaces it with an image the user picks, then reloads
 // the page; dataup checks it with fsck_ffs -p on the next boot. A disk copied
@@ -58,7 +60,7 @@
 //                call freebsd.tab.open {cols, rows} -> {id}; post
 //                freebsd.tab.input {id, data}, freebsd.tab.resize
 //                {id, cols, rows}, freebsd.tab.close {id},
-//                freebsd.disk.export, freebsd.disk.import, freebsd.upload
+//                freebsd.disk.export, freebsd.disk.retry, freebsd.disk.import, freebsd.upload
 //                (a file picker)
 //   host -> app: events freebsd.output {data}, freebsd.status {text},
 //                freebsd.uploaded {name, path, bytes},
@@ -273,6 +275,7 @@ export async function createHost(player) {
 	let size = null;
 	let data = { state: "off", release: () => {} };
 	let released = null;	// the disk's close, once the kernel has exited
+	let kept = null;	// the disk, still open, while its last writes could not be saved
 	const status = (text) => player.hostEvent("freebsd.status", { text });
 
 	const decoder = new TextDecoder();
@@ -332,15 +335,26 @@ export async function createHost(player) {
 			tabs.clear();
 			kernel = null;
 			// The disk's last writes are saved before the exit is shown (and Export offered).
-			const closing = Promise.resolve(data.release()).catch((error) => ({ saved: false, error }));
-			released = closing.then(() => {});
-			void closing.then((res) => {
-				if (data.state === "on" && res && res.saved === false) {
-					player.hostEvent("freebsd.disk", { state: "unsaved", error: res.error?.message || res.error?.name || String(res.error) });
-				}
-				player.hostEvent("freebsd.exit", { code: r.code, reason: r.reason });
-			});
+			released = closeDisk();
+			void released.then(() => player.hostEvent("freebsd.exit", { code: r.code, reason: r.reason }));
 		});
+	}
+
+	// Close the halted system's disk. If its last writes cannot be saved it stays
+	// open with them, for Export and another try.
+	async function closeDisk() {
+		const res = await Promise.resolve(data.release({ keep: true })).catch((error) => ({ saved: false, error }));
+		if (data.state !== "on") return;
+		kept = res?.saved === false ? data.disks[0] : null;
+		player.hostEvent("freebsd.disk", kept ? { state: "unsaved", error: res.error?.message || res.error?.name || String(res.error) } : { state: "on" });
+	}
+
+	async function retrySave() {
+		if (kernel || !released) return;
+		status("saving /data");
+		released = released.then(() => (kept ? closeDisk() : undefined));
+		await released;
+		status(kept ? "/data is still not saved" : "saved /data");
 	}
 
 	// One session's output, decoded and batched as the console's is.
@@ -376,6 +390,7 @@ export async function createHost(player) {
 	async function withHaltedDisk(fn) {
 		if (kernel || data.state !== "on") throw new Error("this needs the data disk and a halted system");
 		await released;
+		if (kept) throw new Error("the last writes are not saved yet");
 		const { openFbsdDataDisk } = await idbDiskModule();
 		const opened = await openFbsdDataDisk({ sizeBytes: DATA_DISK_BYTES });
 		if (opened.locked || !opened.disk) throw new Error("the data disk is open in another tab");
@@ -385,7 +400,13 @@ export async function createHost(player) {
 	// The whole data disk, downloaded as freebsd-data.img.
 	async function exportDisk() {
 		status("exporting /data");
-		const image = await withHaltedDisk((disk) => disk.exportImage());
+		await released;
+		let image;
+		if (kept) {
+			const reading = kept.exportImage({ current: true });
+			released = reading.then(() => {}, () => {});	// a new try to save waits for it
+			image = await reading;
+		} else image = await withHaltedDisk((disk) => disk.exportImage());
 		const a = document.createElement("a");
 		a.href = URL.createObjectURL(new Blob([image], { type: "application/octet-stream" }));
 		a.download = "freebsd-data.img";
@@ -581,6 +602,8 @@ export async function createHost(player) {
 				tabs.get(args?.id)?.close();
 			} else if (name === "freebsd.disk.export") {
 				exportDisk().catch((e) => status(`export failed: ${e.message}`));
+			} else if (name === "freebsd.disk.retry") {
+				void retrySave();
 			} else if (name === "freebsd.disk.import") {
 				importDisk();
 			} else if (name === "freebsd.upload") {

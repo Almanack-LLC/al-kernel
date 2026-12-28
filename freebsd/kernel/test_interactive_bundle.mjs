@@ -24,19 +24,21 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import * as evidence from "./evidence.mjs";
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "../..");
 const OUT = path.join(HERE, "out");
-const BUNDLE = path.join(OUT, "release-candidate-interactive");
-const KERNEL_GATE = path.join(ROOT, "vendor/freebsd-kernel-audit/952b151d-8b2a73dc/report-notices");
-const KERNEL_DERIV = process.env.FBSD_KERNEL_DERIVATION_DIR || path.join(ROOT, "vendor/freebsd-kernel-audit/952b151d-8b2a73dc/derivation-ff14d95f");
-const ROOT_GATE = path.join(ROOT, "vendor/freebsd-root/15.2.0/bootstrap-interactive-ca/interactive/closure");
-const NSH_GATE = path.join(ROOT, "vendor/nsh-audit/0.9.0-24aaed6/terminal-page/gate-2026-12-24");
-const INITRD = path.join(ROOT, "vendor/freebsd-root/15.2.0/bootstrap-interactive-ca/interactive/root-interactive.tar");
-const PKGSET_GATE = path.join(ROOT, "vendor/freebsd-root/15.2.0/bootstrap-interactive-ca/pkgset/closure");
+const BUNDLE = path.join(evidence.BUNDLES, "release-candidate-interactive");
+const KERNEL_GATE = evidence.KERNEL_GATE;
+const KERNEL_DERIV = evidence.KERNEL_DERIVATION;
+const ROOT_GATE = evidence.INTERACTIVE_CLOSURE;
+const NSH_GATE = evidence.NSH_GATE;
+const INITRD = evidence.INTERACTIVE_ROOT;
+const PKGSET_GATE = evidence.PKGSET_CLOSURE;
 const MANIFEST = path.join(HERE, "candidate_manifest_interactive.json");
-const WASM = path.join(OUT, "kernel32.wasm");
-const NSH_DIR = path.join(OUT, "nsh-candidate");
+const WASM = evidence.KERNEL;
+const NSH_DIR = evidence.NSH_CANDIDATE;
 const OUT_JSON = path.join(OUT, "interactive_bundle_focused_test_result.json");
 
 function sha256Hex(buf) {

@@ -4,17 +4,18 @@
 // Browser persistent BlockDevice for FreeBSD/Wasm using IndexedDB + Web Locks.
 // Strictly isolated from unkernel's kwdisk/kwdata-v1 and kwdisk:kwdata-v1:
 // default store and lock name is "fbsd-disk:data-v1" (and refuses any "kwdisk"
-// prefix). Writes are also saved within AUTO_COMMIT_MS of completing, since
-// FFS without soft updates sends no BIO_FLUSH. BIO_FLUSH / flush() serializes on in-flight transactions, merges
+// prefix). Writes are also saved AUTO_COMMIT_MS after they complete, without
+// waiting for a flush of the guest's (its block driver sends one after 1 s).
+// BIO_FLUSH / flush() serializes on in-flight transactions, merges
 // dirty/deleted sets back on transaction error/abort, and resolves ONLY after
 // the IndexedDB readwrite transaction oncomplete event fires.
 //
-// NOTE (before default-on): this.cache is currently an unbounded Map of loaded
-// 4 KiB blocks (acceptable while persistence is opt-in/default-off for small
-// 32-64 MiB disks; clean-block LRU eviction should be added before default-on).
+// Blocks are cached in memory: at most about CACHE_BLOCKS of them, besides those
+// not saved yet, which stay until a save holds them.
 
 export const FBSD_IDB_DEFAULT_STORE = "fbsd-disk:data-v1";
 const BLOCK_SIZE = 4096;
+const CACHE_BLOCKS = 4096;	// 16 MiB
 const STORE_NAME = "blocks";
 
 const F_FLUSH = 2;
@@ -92,7 +93,10 @@ export class FbsdIdbBlockDevice {
 		this.presentKeys = new Set(keys.filter(isBlock));
 		/** This disk has been made (importImage()): never make it again. */
 		this.initialized = keys.includes(INITIALIZED_KEY) || this.presentKeys.size > 0;
-		this.cache = new Map();
+		this.cache = new Map();	// least recently used first
+		this.cacheBlocks = CACHE_BLOCKS;
+		/** Reads and writes waiting for blocks: nothing is dropped from the cache meanwhile. */
+		this.loading = 0;
 		this.dirty = new Set();
 		this.deleted = new Set();
 		this.releaseLock = releaseLock;
@@ -152,6 +156,30 @@ export class FbsdIdbBlockDevice {
 		}, delay);
 	}
 
+	/**
+	 * Drop clean blocks beyond the limit, down to three quarters of it. Not during a
+	 * save: until it commits, the cache alone holds what it writes.
+	 */
+	_trimCache() {
+		if (this.cache.size <= this.cacheBlocks || this.loading || this.saving) return;
+		for (const b of this.cache.keys()) {
+			if (this.cache.size <= this.cacheBlocks * 3 / 4) break;
+			if (!this.dirty.has(b)) this.cache.delete(b);
+		}
+	}
+
+	/** `load`, then `finish`, with the cache kept whole in between. */
+	async _whenLoaded(load, finish) {
+		this.loading++;
+		try {
+			await load;
+			finish();
+		} finally {
+			this.loading--;
+			this._trimCache();
+		}
+	}
+
 	_ensureBlocksLoaded(firstBlk, lastBlk) {
 		const missing = [];
 		for (let b = firstBlk; b <= lastBlk; b++) {
@@ -186,6 +214,8 @@ export class FbsdIdbBlockDevice {
 					const chunk = Math.min(v.length - dstOff, BLOCK_SIZE - blkOff);
 					const cached = this.cache.get(blk);
 					if (cached) {
+						this.cache.delete(blk);
+						this.cache.set(blk, cached);
 						v.set(cached.subarray(blkOff, blkOff + chunk), dstOff);
 					} else {
 						v.fill(0, dstOff, dstOff + chunk);
@@ -196,7 +226,7 @@ export class FbsdIdbBlockDevice {
 			}
 		};
 		const loadP = this._ensureBlocksLoaded(firstBlk, lastBlk);
-		return loadP ? loadP.then(finish) : finish();
+		return loadP ? this._whenLoaded(loadP, finish) : finish();
 	}
 
 	write(off, views) {
@@ -240,12 +270,12 @@ export class FbsdIdbBlockDevice {
 			finish();
 			return;
 		}
-		return Promise.all(
+		return this._whenLoaded(Promise.all(
 			edgeMissing.map(async (b) => {
 				const data = await idbGetBlock(this.db, b);
 				if (!this.cache.has(b)) this.cache.set(b, data ?? new Uint8Array(BLOCK_SIZE));
 			}),
-		).then(finish).catch((err) => {
+		), finish).catch((err) => {
 			this.failure ??= err instanceof Error ? err : new Error(String(err));
 			this._setPersistError(this.failure);
 			throw err;
@@ -332,6 +362,7 @@ export class FbsdIdbBlockDevice {
 				if (this.saving === settled) this.saving = null;
 				this.retryMs = 0;
 				this._setPersistError(null);
+				this._trimCache();
 			},
 			// A failed save, the guest's or an automatic one, keeps its blocks dirty
 			// (restoreOnFailure): tell the host, and retry with back-off even if the
@@ -359,10 +390,22 @@ export class FbsdIdbBlockDevice {
 		};
 	}
 
-	/** The whole disk as one image (sizeBytes), after a flush: what the guest last flushed. */
-	async exportImage() {
-		await this.flush();
+	/**
+	 * The whole disk as one image (sizeBytes), after a flush: what the guest last
+	 * flushed. With `current`, the disk as the guest left it, without saving
+	 * first: also what the store refuses to take.
+	 */
+	async exportImage({ current = false } = {}) {
 		const image = new Uint8Array(this.size);
+		if (current) {
+			await this.saving;
+			for (const b of [...this.presentKeys]) {
+				const data = this.cache.get(b) ?? await idbGetBlock(this.db, b);
+				if (data) image.set(data.subarray(0, BLOCK_SIZE), b * BLOCK_SIZE);
+			}
+			return image;
+		}
+		await this.flush();
 		const keys = await idbGetAllKeys(this.db);
 		for (const b of keys) {
 			if (typeof b !== "number" || b < 0 || (b + 1) * BLOCK_SIZE > this.size) continue;
@@ -410,8 +453,10 @@ export class FbsdIdbBlockDevice {
 	 * Call it once the guest has stopped (the kernel has exited). Resolves
 	 * { saved: true } once every write is in the store, or { saved: false,
 	 * error } if the final save failed after retries: those writes are lost.
+	 * With `keep` a disk that failed to save stays open, its writes in memory and
+	 * its lock held: exportImage({ current: true }) has them, and close() tries again.
 	 */
-	async close() {
+	async close({ keep = false } = {}) {
 		this.closed = true;
 		if (this.autoTimer !== null) clearTimeout(this.autoTimer);
 		this.autoTimer = null;
@@ -428,13 +473,14 @@ export class FbsdIdbBlockDevice {
 				await new Promise((r) => setTimeout(r, 200 * (attempt + 1)));
 			}
 		}
+		error ??= this.failure;
+		if (error && keep) return { saved: false, error };
 		try { this.db.close(); } catch {}
 		if (this.releaseLock) {
 			const fn = this.releaseLock;
 			this.releaseLock = null;
 			fn();
 		}
-		error ??= this.failure;
 		return error ? { saved: false, error } : { saved: true };
 	}
 }
@@ -475,7 +521,7 @@ export async function openFbsdDataDisk({
 		const db = await openIdb(name);
 		const keys = await idbGetAllKeys(db);
 		const disk = new FbsdIdbBlockDevice(db, name, sizeBytes, keys, releaseLock);
-		return { locked: false, disk, release: () => disk.close() };
+		return { locked: false, disk, release: (opts) => disk.close(opts) };
 	} catch (err) {
 		if (releaseLock) releaseLock();
 		throw err;

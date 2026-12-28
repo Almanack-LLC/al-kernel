@@ -15,6 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { auditNodeHostClosure, hasExactMitSpdxHeader, resolveAuditedJsFile } from "./host_allowlist.mjs";
+import { KERNEL } from "./evidence.mjs";
 import { createCandidateServer, verifyCandidateArtifacts } from "./serve_candidate.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -22,8 +23,9 @@ const ROOT = path.resolve(HERE, "../..");
 const OUT = path.join(HERE, "out");
 
 const manifestPath = path.join(HERE, "candidate_manifest.json");
-const wasmPath = process.argv[2] ? path.resolve(process.argv[2]) : path.join(OUT, "kernel32.wasm");
-const outJson = path.join(OUT, "host_packaging_test_result.json");
+const outAt = process.argv.indexOf("--out");
+const outJson = outAt > 0 ? path.resolve(process.argv[outAt + 1]) : path.join(OUT, "host_packaging_test_result.json");
+const wasmPath = process.argv[2] && outAt !== 2 ? path.resolve(process.argv[2]) : KERNEL;
 
 function expectThrows(fn, substr) {
 	try {
@@ -349,7 +351,7 @@ try {
 
 const checks = {
 	closure_exact_mit_only: closure.exact_mit_spdx_only === true && closure.file_count === 44 && closure.uses_pnpm_dist === false,
-	candidate_manifest_verified: verified.wasmSha256 === verified.manifest.kernel.sha256 && verified.wasmImports.length === 17,
+	candidate_manifest_verified: verified.wasmSha256 === verified.manifest.kernel.sha256 && verified.wasmImports.length === 26,
 	positive_paths_200: Object.values(positiveResults).every((s) => s === 200),
 	favicon_explicit_204: faviconStatus === 204,
 	negative_paths_blocked: Object.values(negativeResults).every((s) => s === 403 || s === 404),

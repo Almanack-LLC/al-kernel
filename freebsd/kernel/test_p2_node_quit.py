@@ -227,7 +227,7 @@ def bad_disk():
     ok = True; got["bad_disk"] = {}
     for kind, data in (("zero", bytes(size)), ("noise", (b"not a file system " * 4000000)[:size])):
         with open(img, "wb") as f: f.write(data)
-        c = Cli(["--data", img]); c.prompt(); c.until(r"left untouched")
+        c = Cli(["--data", img]); c.prompt(); c.until(r"dataup: .* not mounted")
         c.type("mount\r"); c.until(r"on / "); mounted = " on /data" in c.text()
         c.type("kill -USR2 1\r"); c.exit(40)
         with open(img, "rb") as f: same = f.read() == data

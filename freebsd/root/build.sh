@@ -690,7 +690,8 @@ DATADISK_MIB=64
 datadisk() {
   local d="$OUT/datadisk" mo="$WORK/obj-makefs" mk mtime i
   mk="$mo$(cd "$SRC" && pwd -P)/arm64.aarch64/tmp/legacy/bin/makefs"
-  [ -x "$mk" ] || (OBJ="$mo" makepy -DWITH_DISK_IMAGE_TOOLS_BOOTSTRAP _worldtmp _legacy _bootstrap-tools)
+  # One make each: in one parallel make the tools could link before _legacy made libegacy.
+  [ -x "$mk" ] || for i in _worldtmp _legacy _bootstrap-tools; do (OBJ="$mo" makepy -DWITH_DISK_IMAGE_TOOLS_BOOTSTRAP "$i"); done
   [ -x "$mk" ] || die "no makefs at $mk"
   rm -rf "${d:?}"; mkdir -p "$d/tree"
   mtime="$(git -C "$SRC" log -1 --format=%ct)"

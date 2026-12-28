@@ -7,8 +7,12 @@
 The candidate boots an actual FreeBSD kernel and a native FreeBSD/arm64
 userland in Node and Chromium. The root is a read-only
 `tarfs:/dev/md0` image supplied as an initrd. The browser console uses NSH.
-Use the [kernel build and candidate entry commands](kernel/REPORT.md#standard-candidate-entry-commands--scope)
-with the [root build](root/README.md). The [host ABI](kernel/HOST_ABI.md)
+[release.sh](release.sh) builds both bundles (kernel, roots, NSH page) from
+pinned inputs, runs their license gates and tests them; its header lists the
+steps. The repository's release workflow (`.github/workflows/release.yml`)
+publishes the Linux version only. The parts are described in the
+[kernel report](kernel/REPORT.md#standard-candidate-entry-commands--scope)
+and the [root build](root/README.md). The [host ABI](kernel/HOST_ABI.md)
 describes the module and its task-switching contract for future hosts.
 
 The [release gate](kernel/license/README.md) tracks which artifacts and

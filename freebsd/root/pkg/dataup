@@ -4,8 +4,10 @@
 #
 # dataup: mount the host's data disk (wd0) read-write on /data.
 # The disk is checked with fsck_ffs -p first, which also repairs what an
-# interrupted session left. A disk that fails is left untouched, and the shell
-# runs without /data. Nothing is ever formatted here: the hosts make a new
+# interrupted session left. A disk it cannot repair safely is not mounted, and
+# the shell runs without /data: fsck_ffs -y, which may drop damaged files, is
+# the user's to run. That was seen after a simulated power loss of the host, and
+# not in the tests that kill the process or page. Nothing is ever formatted here: the hosts make a new
 # disk from the template (freebsd/root/build.sh datadisk), whose inode blocks
 # are all initialized and which has no soft updates, as this kernel needs for
 # fsck_ffs -p to repair it after a stop.
@@ -20,8 +22,17 @@ die() { echo "dataup: $*" >&2; exit 1; }
 case "$(/sbin/mount)" in
 *" on /data ("*) exit 0 ;;
 esac
-/sbin/fsck_ffs -p "$DEV" >/dev/null 2>&1 ||
-	die "$DEV has no clean file system: left untouched (fsck_ffs -y $DEV may repair it)"
+check() {
+	OUT=$(/sbin/fsck_ffs "$@" "$DEV" 2>&1) ||
+		die "$DEV needs a repair that may drop damaged files: not mounted. To repair: fsck_ffs -y $DEV && dataup"
+}
+check -p
+# After a repair fsck_ffs calls the disk clean, but moving files to lost+found
+# can leave a link count that only another full pass corrects.
+case "$OUT" in
+*"FILE SYSTEM CLEAN"*) ;;
+*) check -f -p ;;
+esac
 /sbin/mount -t ufs -o noatime "$DEV" /data || die "cannot mount $DEV on /data"
 /bin/mkdir -p /data/home || die "cannot create /data/home"
 echo "dataup: $DEV on /data"

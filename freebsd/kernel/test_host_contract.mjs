@@ -19,11 +19,12 @@
 //      and observing the guest kernel actually open `"initrd"` via WASI
 //      `path_open` before printing `uname -s`/`-m` and halting cleanly.
 
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import * as evidence from "./evidence.mjs";
 import {
 	checkHostRuntimeCapabilities,
 	HOST_CONTRACT_GUEST_INITRD_PATH,
@@ -233,14 +234,16 @@ const negNetIrq = verifyHostContractAgainstArtifacts({ contract: badNetIrq, wasm
 // 4. Bundle gate negatives: injecting GPL-headered HOST_ABI.md, tampering host_contract.json,
 //    OR attempting to reuse the prior 74c2fc1f kernel gate report for the new 73869b6d kernel MUST fail closed!
 const tmpDir = mkdtempSync(path.join(os.tmpdir(), "fbsd-hc-test-"));
+/** The old kernel and its report, kept in vendor/ only. */
+const OLD_KERNEL = existsSync(evidence.OLD.kernel) && existsSync(evidence.OLD.kernelGate);
 let negHostAbiDocRejected = false;
 let negBundleContractTamperRejected = false;
 let negStaleKernelGateRejected = false;
 try {
-	const kernelGateDir = path.join(ROOT, "vendor/freebsd-kernel-audit/952b151d-8b2a73dc/report-notices");
-	const priorControlKernelGateDir = path.join(ROOT, "vendor/freebsd-kernel-audit/0b48ba39-74c2fc1f/report");
-	const rootClosureDir = "/tmp/freebsd-root-p0/out/bootstrap/closure";
-	const nshGateDir = path.join(ROOT, "vendor/nsh-audit/0.9.0-24aaed6/terminal-page/gate-2026-12-24");
+	const kernelGateDir = evidence.KERNEL_GATE;
+	const priorControlKernelGateDir = evidence.OLD.kernelGate;
+	const rootClosureDir = evidence.MINIMAL_CLOSURE;
+	const nshGateDir = evidence.NSH_GATE;
 
 	const gplDocBundle = path.join(tmpDir, "bundle_host_abi_md");
 	cpSync(bundleDir, gplDocBundle, { recursive: true });
@@ -256,8 +259,8 @@ try {
 	negBundleContractTamperRejected = tamperGate.gates.host_closure_and_wasm_policy.status === "rejected" &&
 		tamperGate.gates.host_closure_and_wasm_policy.errors.some((e) => e.includes("wasm_switch_to"));
 
-	const staleKernelGate = evaluateReleaseGate({ bundleDir, kernelGateDir: priorControlKernelGateDir, rootClosureDir, nshGateDir });
-	negStaleKernelGateRejected = staleKernelGate.gates.independent_kernel_gate.status === "rejected" &&
+	const staleKernelGate = OLD_KERNEL && evaluateReleaseGate({ bundleDir, kernelGateDir: priorControlKernelGateDir, rootClosureDir, nshGateDir });
+	negStaleKernelGateRejected = !OLD_KERNEL || staleKernelGate.gates.independent_kernel_gate.status === "rejected" &&
 		staleKernelGate.release_approved === false;
 } finally {
 	rmSync(tmpDir, { recursive: true, force: true });
@@ -280,8 +283,8 @@ const { Kernel } = await import(path.join(bundleDir, "js", "core", "kernel.ts"))
 const lp = contract.launch_parameters;
 const contractKernelBytes = readFileSync(path.join(bundleDir, contract.artifacts.kernel.file));
 const contractInitrdBytes = readFileSync(path.join(bundleDir, lp.initrd_preopen.host_artifact_file));
-const priorControlKernelPath = path.join(ROOT, "vendor/freebsd-kernel-audit/0b48ba39-74c2fc1f/control/kernel32.wasm");
-const priorControlKernelBytes = readFileSync(priorControlKernelPath);
+const priorControlKernelPath = evidence.OLD.kernel;
+const priorControlKernelBytes = OLD_KERNEL && readFileSync(priorControlKernelPath);
 
 const WASI_ENOTCAPABLE = 76;
 const WASI_RIGHT_FD_READ = 1n << 1n;
@@ -434,7 +437,7 @@ const strictPosBoot = await runStrictWasiBoot({
 	stopOnMountroot: false,
 	timeoutMs: 30000,
 });
-const strictNegControlKernel = await runStrictWasiBoot({
+const strictNegControlKernel = OLD_KERNEL && await runStrictWasiBoot({
 	wasmBuf: priorControlKernelBytes,
 	initrdBuf: contractInitrdBytes,
 	checkCapabilities: false,
@@ -516,7 +519,7 @@ const checks = {
 		strictPosBoot.has_uname === true &&
 		strictPosBoot.exit?.kind === "halt" &&
 		strictPosBoot.exit?.code === 0,
-	strict_wasi_neg_prior_control_74c2_denied_enotcapable:
+	strict_wasi_neg_prior_control_74c2_denied_enotcapable: !OLD_KERNEL ||
 		strictNegControlKernel.observed_opens.some((o) => o.path === HOST_CONTRACT_GUEST_INITRD_PATH && o.rights_base_hex === "0x0") &&
 		strictNegControlKernel.denied_ops.some((d) => d.op === "fd_filestat_get" && d.errno === WASI_ENOTCAPABLE) &&
 		strictNegControlKernel.hit_mountroot === true &&
@@ -575,7 +578,7 @@ const report = {
 		has_uname: strictPosBoot.has_uname,
 		console_tail: strictPosBoot.has_uname ? undefined : strictPosBoot.console_tail,
 	},
-	strict_wasi_neg_prior_control_74c2: {
+	strict_wasi_neg_prior_control_74c2: !OLD_KERNEL ? "skipped: the old kernel is not here" : {
 		control_kernel32: priorControlKernelPath,
 		elapsed_ms: strictNegControlKernel.elapsed_ms,
 		exit: strictNegControlKernel.exit,

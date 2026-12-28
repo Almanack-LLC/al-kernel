@@ -23,6 +23,10 @@
 #   - for each license its SPDX line names, the full text: the pinned SPDX
 #     template with its original text (notices/licenses/<id>.txt). A license
 #     with no pinned template must have its body in the file's own block.
+# A generated file's #line directives name the build's directories: in a notice
+# they name /usr/src and /usr/obj instead, as the compiler's prefix maps do, so
+# that the notices do not depend on where the root was built (source_sha256 is
+# still the generated file's own). A notice that names them elsewhere fails.
 # Outputs: notices/ ; notices.tsv (notice, sha256, kind, source,
 # source_sha256, license, programs); NOTICES.txt (every notice, in
 # notices.tsv's order); and in summary.json "notices" (schema root-notices/1:
@@ -65,6 +69,14 @@ def sha_bytes(b):
 # Data files whose notice is their leading block of # comments, whatever
 # their name: the scoped notices of the C.UTF-8 LC_CTYPE inputs.
 HASH_COMMENT_NOTICES = {"unicode-3.0-charmap", "cldr-generated", "utf8proc-generated"}
+
+
+def map_lines(b, prefixes):
+    """The #line directives of b with each (directory, name) prefix replaced."""
+    for old, new in prefixes:
+        b = re.sub(rb'(?m)^(#[ \t]*(?:line[ \t]+)?\d+[ \t]+")' + re.escape(os.fsencode(old)) + rb'(?=/)',
+                   lambda m: m[1] + os.fsencode(new), b)
+    return b
 
 
 def leading_block(rel, text, hash_comments=False):
@@ -149,6 +161,10 @@ def main():
 
     def add(rel, text, kind, source, ssha, lic, pr):
         b = text.encode("utf-8", "surrogateescape") if isinstance(text, str) else text
+        if source.startswith("obj/"):
+            b = map_lines(b, ((src, "/usr/src"), (objtop, "/usr/obj")))
+        if os.fsencode(src) in b or os.fsencode(objtop) in b:
+            problems.append(f"{rel}: names the build directory")
         if rel in notices and notices[rel][0] != b:
             problems.append(f"{rel}: two different notices")
             return

@@ -278,9 +278,14 @@ physical mobile/IME acceptance):
 
 ## Current implementation batch
 
+The current candidate is the kernel `ff14d95f…` (host contract 4.0.0, 26
+allowed imports) with the interactive root `96ad7bf7…` and the minimal root
+`PIN.json` names. The hashes elsewhere in this file date the measurement or
+decision they stand next to. `freebsd/release.sh` builds, audits and tests
+both bundles from pinned inputs; agy's review is pending.
+
 P2 has the networking, package, persistent-disk and terminal-session paths
-on the kernel `3d859f82…` and the interactive root `4cf80996…` (`REVIEW.md`
-sections 44–58, agy's review pending). Terminal sessions are
+(`REVIEW.md` sections 44–68). Terminal sessions are
 `fbsd-ttyd` in the root and `kernel/fbsd_tty_host.mjs` on the host. The
 root's `/.profile` starts the daemon when the host gives the guest a
 network. Both `test_p23_pty_node.mjs` and `test_p23_pty_browser.mjs` pass on
@@ -309,25 +314,50 @@ interactive bundle's `disk/kwdata-ufs.img.gz` (an empty UFS2 file system,
 marked initialized (`freebsd/root/datadisk-inodes.py`): this kernel has no
 soft updates, and with UFS2's lazily initialized inode blocks a page closed
 while the guest creates files left a disk whose `fsck_ffs -p` gave up on
-the newest inodes; now it repairs it. The page's disk keeps a write cache and
-saves it in one IndexedDB transaction at each guest flush and within 1 s
-of any write (FFS without soft updates sends no flush), so a closed tab
-keeps the disk as it was at most about a second before, which `fsck_ffs -p`
-repairs. That is a target, not a bound, and `fsck_ffs -p` can still refuse
-a disk. `dataup` never formats: without the template a new disk is not made,
+the newest inodes; now it repairs it.
+
+What is written reaches the disk in three steps, each with its own delay, and
+none of them a bound:
+- The guest's file systems hold a write in memory: file data for about 2 s,
+  directories and metadata 1 s (`machdep.wasm_sync_delay_s`). Creating,
+  renaming and removing files writes metadata at once. `fsync` does not wait.
+- FFS without soft updates never flushes its disk, so the block driver
+  (`clean_src/wasm_blk.c`) does, 1 s after the first write since the last flush.
+- The host makes a flush durable: `fdatasync` in Node, one IndexedDB
+  transaction in the page, which also saves on its own 1 s after a write.
+
+So a stopped tab or process can lose the last 3 to 4 s of file data. In 20
+kills of a browser whose guest wrote a small file every 0.1 s (2026-12-27), the
+newest contents that survived were 0.4 to 3.4 s old (median 2.5) and the newest
+file names 0.2 to 1.1 s.
+When the page is hidden or left, and before the CLI ends, the host asks for a
+full sync, which covers all three; a reload can still be faster than it.
+`kernel/test_p2_recovery.mjs` stops the guest again and again (Node: SIGKILL
+and a simulated power cut; Chromium: a killed browser and a crashed tab, idle
+and while files are written) and checks after every stop that `/data` mounts
+and that all files a full sync had acknowledged are there with their contents.
+One case needs a hand: a power cut of the computer itself, which can keep
+some of the sectors written since the last flush and lose others. FFS here has
+no journal, `fsck_ffs -p` can then refuse the disk, and `/data` is not mounted
+until the user runs the repair that dataup names, `fsck_ffs -y /dev/wd0`. In
+the test that repair kept every acknowledged file. It never came to this in the
+tests that kill the process or the browser.
+
+`dataup` never formats: without the template a new disk is not made,
 the system boots without `/data` and the host says why. The store records
 that a disk was made in the transaction that writes the template, and a disk
 once made is never made again. A disk that did not come from this template
-is not covered by these tests. A hidden or left page asks the guest for a
-full sync; what was written just before a reload can still be lost. The tab bar
-says whether `/data` is saved; a second tab gets no disk and says it is not
-saved. After a halt the bar offers Export, which downloads the whole disk
+is not covered by these tests. The page aims to keep no more than 16 MiB of the
+disk in memory, besides blocks being loaded, being saved or not saved yet. The tab bar says that `/data` is kept in
+this browser, which names the place and does not confirm a write, or that saves
+fail; a second tab gets no disk and says so. If the last save after a halt
+fails, the page keeps the unsaved writes and offers to save again or to export
+the disk with them. After a halt the bar offers Export, which downloads the whole disk
 (`freebsd-data.img`), and Import, which replaces the disk with such an image
 and restarts. Neither runs while the system does: a disk copied while
-mounted is not consistent, and its `fsck_ffs -p` fails. A disk that fails
-`fsck_ffs -p` is left untouched by `dataup`, and the shell
-runs without `/data`; `fsck_ffs -y /dev/wd0` repairs it, after an Export if
-wanted. `kernel/test_p2_data_browser.mjs` checks the P2 exit criteria in the
+mounted is not consistent, and its `fsck_ffs -p` fails. If `fsck_ffs -p`
+gives up, which can be after it has repaired a part, `dataup` does not mount
+the disk and the shell runs without `/data`. `kernel/test_p2_data_browser.mjs` checks the P2 exit criteria in the
 page: install sed and awk, a tab with the same home, a halt and reload that
 keeps both, the pinned root, a locked disk, a page closed without a halt
 (the next boot's `fsck_ffs -p` and mount), the same while the guest creates,
@@ -341,8 +371,12 @@ on by default (this machine's sockets through `js/node/net.ts`, or
 `--net-wisp URL`; 10.0.2.2 is this machine's 127.0.0.1, except port 80,
 which serves fbsd-pkg's repository from the bundle's `pkg/`; `--no-net`),
 and `--data FILE`, the data disk in a file, made from the same template
-when missing and locked against a second process (`FILE.lock`;
-`js/fbsd/file-disk.mjs`). `--input` and `--timeout` script it.
+when missing and locked against a second process (`js/fbsd/file-disk.mjs`):
+with the system's lock on the image itself, which ends with the process, where
+that holds for every name of the file, and otherwise with `FILE.lock`, which
+stays after a killed process and is then removed by hand. An open that cannot
+find out which of the two it is fails, and the two exclude each other. An image
+with a second hard link is refused. `--input` and `--timeout` script it.
 `kernel/test_p2_node_cli.mjs` runs it as a user does: the smoke mode, a new
 disk from the template, the gateway, a package install, a second boot that
 keeps both, the lock, a stop during file churn that the next boot repairs,
@@ -398,6 +432,28 @@ the closure pinned in `PIN.json`, every program bound by sha256 through
 `kernel/test_pkgset_gate.mjs` checks that a changed program, a missing
 notice, an extra file, a missing or unpinned closure, a GPL notice row and a
 half-shipped set are each rejected.
+
+What `/data` costs (`kernel/bench_p2_data_cost.mjs`, 2026-12-27, an Apple M4
+VM, two runs of 3 rounds; the ranges cover Node with an image file and
+Chromium):
+
+| Workload | Time | To the disk | Notes |
+| --- | --- | --- | --- |
+| 30 s idle | | nothing read or written | the same CPU time as without a disk |
+| 16 MiB hashed, first after a boot / again | 2.1-2.6 s / 2.1-2.5 s | 67 / 0 reads | bound by the guest's CPU |
+| 1000 small files made, 500 renamed, all removed | 1.0-1.3 s | 6400 writes, 21 MB | FFS writes metadata at once |
+| 24 MiB fetched into a file | 0.35-0.52 s | 65 writes, 24 MB | then 0.1-0.6 s for a full sync |
+| a 4 KiB file rewritten 300 times | 0.85-0.97 s | 300 writes, 1.2 MB | |
+| halt | 1.6-1.7 s | | budget 2 s, which the benchmark checks |
+
+There is about one flush a second while something writes, and in Chromium at
+most one IndexedDB transaction for each. A key's echo stays under 33 ms (p95,
+rendered) under every one of these. A halt is mostly FreeBSD's own threads
+waiting out their second; the syncer's 2 s delay adds about 0.3 s to it (with
+`machdep.wasm_sync_delay_s=0` it takes 1.25 s, as before). With 64 MiB of guest
+memory instead of 256 (Node, 3 rounds) everything still works, mostly 1.4 to 2
+times slower, but one round of each large write took 6 and 9 times as long;
+with 56 or 48 MiB the interactive root, 28 MiB itself, does not boot.
 
 P3 has a first measured baseline (2026-12-24, an Apple M4 VM, the
 interactive root `d67bef90…`, the contract's launch parameters with

@@ -9,17 +9,30 @@
 //
 //   const opened = openFbsdFileDisk(path, { template, sizeBytes });
 //   opened.disk     a BlockDevice for Kernel({ disks: [opened.disk] }), or
-//                   null when another process holds the image
+//                   null when the image is open elsewhere (opened.locked)
 //   opened.created  true when the image was made now
+//   opened.lockFile the lock file, where one is used, or null
 //   opened.release()
 //
 // A missing image is made from `template`, the bundle's data disk template
 // (an empty UFS2 of sizeBytes, gunzipped by the caller), as unkernel's CLI
 // makes --data from its template: the guest never formats a disk. Without a
 // template a missing image is an error, and nothing is made.
-// One owner at a time: `<image>.lock` holds the owner's pid and a random
-// token (takeLock); a lock whose pid no longer runs is taken over, and a
-// second open in the same process is refused.
+// One owner at a time, whatever name the image is opened by:
+//   - where open(2) can lock (macOS, FreeBSD: O_EXLOCK), the open image itself
+//     is locked. The system drops the lock when its owner dies, so nothing is
+//     left over. This needs a file system whose locks belong to the file and
+//     not to a name of it, which each open tries out (locksFiles): a VM's
+//     shared folder can give one file two locks, and gets the lock file.
+//   - elsewhere `<image>.lock` is made, and removed at release. One left by a
+//     killed process is never taken over (that cannot be done safely by
+//     looking at a pid): the user removes it. The image is locked as well if it
+//     can be, so that openers of the two kinds exclude each other too.
+//   - an open that cannot tell which of the two it is fails.
+//   - symbolic links and other spellings of the name are resolved to the real
+//     one first, and an image with a second hard link is refused: a lock file
+//     would hold for one of its names only.
+// Locks say nothing across machines: a shared folder needs one machine at a time.
 
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
@@ -64,9 +77,10 @@ class Flushes {
 }
 
 export class FbsdFileDisk {
-	constructor(path) {
+	/** `fd` is the image, open for reading and writing, if the caller has it open. */
+	constructor(path, fd = fs.openSync(path, "r+")) {
 		this.path = path;
-		this.fd = fs.openSync(path, "r+");
+		this.fd = fd;
 		const bytes = fs.fstatSync(this.fd).size;
 		if (bytes === 0 || bytes % SECTOR) throw new Error(`${path}: ${bytes} bytes is not a whole number of ${SECTOR}-byte sectors`);
 		this.size = bytes;
@@ -120,95 +134,140 @@ export class FbsdFileDisk {
 	}
 }
 
-function pidRuns(pid) {
+/** open(2)'s O_EXLOCK, which Node does not name, or 0. */
+const O_EXLOCK = process.platform === "darwin" || process.platform === "freebsd" ? 0x20 : 0;
+
+/** Open `file` locked, or return null when someone has the lock. */
+function openLocked(file, exlock) {
 	try {
-		process.kill(pid, 0);
-		return true;
+		return fs.openSync(file, fs.constants.O_RDWR | fs.constants.O_NONBLOCK | exlock);
 	} catch (e) {
-		return e.code === "EPERM";
+		if (e.code === "EAGAIN") return null;
+		throw e;
 	}
 }
 
-/** Images this process has open (real paths): a second open here is refused too. */
-const openHere = new Set();
+/** Errors that say the file system has no locks (or no hard links to try them with), not that the call failed. */
+const UNSUPPORTED = new Set(["ENOTSUP", "EOPNOTSUPP", "ENOSYS"]);
 
-/** A lock file's owner: "pid token", or null if it is not one. */
-function readLock(file) {
-	let text;
+/**
+ * Whether open(2) locks the file itself beside `file`: a lock taken by one hard
+ * link holds for another. Throws when that cannot be tried (no descriptor left,
+ * a full disk, no permission): that is no answer.
+ */
+function locksFiles(file, exlock, token) {
+	if (!exlock) return false;
+	const a = `${file}.try-${token}`, b = `${a}-2`;
+	let one = null, two = null;
 	try {
-		text = fs.readFileSync(file, "utf8");
+		fs.writeFileSync(a, "", { flag: "wx" });
+		try {
+			fs.linkSync(a, b);
+			one = openLocked(a, exlock);
+			two = openLocked(b, exlock);
+		} catch (e) {
+			if (UNSUPPORTED.has(e.code)) return false;
+			throw e;
+		}
+		return one !== null && two === null;
+	} finally {
+		for (const fd of [one, two]) if (fd !== null) fs.closeSync(fd);
+		for (const f of [a, b]) fs.rmSync(f, { force: true });
+	}
+}
+
+/** Make the lock file, or return false if there is one. */
+function makeLockFile(lock, token) {
+	let fd;
+	try {
+		fd = fs.openSync(lock, "wx", 0o644);
 	} catch (e) {
-		if (e.code === "ENOENT") return undefined;
+		if (e.code === "EEXIST") return false;
 		throw e;
 	}
-	const m = /^(\d+) ([0-9a-f]{32})\n$/.exec(text);
-	return m ? { pid: Number(m[1]), token: m[2], text } : null;
+	try { fs.writeSync(fd, `${process.pid} ${token}\n`); } finally { fs.closeSync(fd); }
+	return true;
+}
+
+/** Remove the lock file unless the user removed it and another process made its own. */
+function dropLockFile(lock, token) {
+	try {
+		if (fs.readFileSync(lock, "utf8").endsWith(` ${token}\n`)) fs.unlinkSync(lock);
+	} catch {}
 }
 
 /**
- * Take `lock` for this process, or return null when a running process has it.
- * The lock file is made whole beside it and hard-linked into place, which
- * fails if it exists: no process ever sees a half-written lock. A lock whose
- * pid no longer runs is renamed aside, then checked to be the one inspected
- * (a live owner's new lock taken by mistake is linked back) before it goes.
- * Ownership is the random token, not the pid. A pid reused by an unrelated
- * process keeps a stale lock (remove FILE.lock by hand); pids say nothing
- * across machines, so a shared folder needs one machine at a time.
+ * The one name of an existing file: links resolved, and each component as its
+ * directory lists it (a shared folder may accept other spellings and resolve none).
  */
-function takeLock(lock) {
-	const token = randomBytes(16).toString("hex");
-	const mine = `${process.pid} ${token}\n`;
-	const tmp = `${lock}.${process.pid}-${token}`;
-	fs.writeFileSync(tmp, mine, { flag: "wx", mode: 0o644 });
-	try {
-		for (let tries = 0; tries < 4; tries++) {
-			try {
-				fs.linkSync(tmp, lock);
-				return token;
-			} catch (e) {
-				if (e.code !== "EEXIST") throw e;
+function realName(file) {
+	const real = fs.realpathSync.native(file);
+	let at = path.parse(real).root;
+	for (const part of real.slice(at.length).split(path.sep).filter(Boolean)) {
+		let name = part;
+		try {
+			const names = fs.readdirSync(at);
+			if (!names.includes(part)) {
+				const want = fs.lstatSync(path.join(at, part), { bigint: true });
+				name = names.filter((n) => n.normalize("NFC").toLowerCase() === part.normalize("NFC").toLowerCase()).find((n) => {
+					const st = fs.lstatSync(path.join(at, n), { bigint: true });
+					return st.ino === want.ino && st.dev === want.dev;
+				}) ?? part;
 			}
-			const seen = readLock(lock);
-			if (seen === undefined) continue;	// gone meanwhile: try again
-			// Empty or malformed: someone is making it the old way, or it is damaged. Not ours to take.
-			if (seen === null) return null;
-			if (seen.pid === process.pid || pidRuns(seen.pid)) return null;
-			const aside = `${lock}.stale-${token}`;
-			try {
-				fs.renameSync(lock, aside);
-			} catch (e) {
-				if (e.code === "ENOENT") continue;
-				throw e;
-			}
-			const moved = readLock(aside);
-			if (moved && moved.text === seen.text) {
-				fs.rmSync(aside, { force: true });
-				continue;
-			}
-			// Not the stale lock we looked at: a live owner's. Put it back.
-			try { fs.linkSync(aside, lock); } catch {}
-			fs.rmSync(aside, { force: true });
-			return null;
+		} catch {}	// a directory that cannot be listed: the name as given
+		at = path.join(at, name);
+	}
+	return at;
+}
+
+/**
+ * Refuse an image with a second hard link. A temporary name that makeImage() of
+ * another process has not removed yet, or never will, is removed instead.
+ */
+function requireOneLink(file, fd) {
+	const dir = path.dirname(file), base = `${path.basename(file)}.new-`;
+	for (let tries = 0; ; tries++) {
+		const st = fs.fstatSync(fd, { bigint: true });
+		// By name too: a descriptor's count can be stale on a shared folder.
+		const named = fs.statSync(file, { bigint: true });
+		if (named.ino !== st.ino || named.dev !== st.dev) throw new Error(`${file} was replaced while it was being opened`);
+		if (st.nlink <= 1n && named.nlink <= 1n) return;
+		if (tries === 10) throw new Error(`${file} has another hard link: one disk image must have one name`);
+		for (const n of fs.readdirSync(dir)) {
+			if (!n.startsWith(base) || !/^\d+-[0-9a-f]{32}$/.test(n.slice(base.length))) continue;
+			const other = path.join(dir, n);
+			try { if (fs.lstatSync(other, { bigint: true }).ino === st.ino) fs.unlinkSync(other); } catch {}
 		}
-		return null;
-	} finally {
-		fs.rmSync(tmp, { force: true });
+		if (tries) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
 	}
 }
 
-/** Remove `lock` only if it is still this token's. */
-function dropLock(lock, token) {
-	const aside = `${lock}.drop-${token}`;
+/**
+ * Make `file` from `template`: made beside it and linked into place, so a cut
+ * run leaves no half image, and one that something else made meanwhile is
+ * kept, not replaced. Returns whether this call made it.
+ */
+function makeImage(file, template, token) {
+	const tmp = `${file}.new-${process.pid}-${token}`;
 	try {
-		fs.renameSync(lock, aside);
-	} catch {
-		return;
+		const fd = fs.openSync(tmp, "wx", 0o644);
+		try {
+			writeAll(fd, template, 0);
+			fs.fdatasyncSync(fd);
+		} finally {
+			fs.closeSync(fd);
+		}
+		try {
+			fs.linkSync(tmp, file);
+			return true;
+		} catch (e) {
+			if (e.code !== "EEXIST") throw e;
+			return false;
+		}
+	} finally {
+		fs.rmSync(tmp, { force: true });
+		fsyncDir(path.dirname(file));
 	}
-	const seen = readLock(aside);
-	if (!seen || seen.token !== token) {
-		try { fs.linkSync(aside, lock); } catch {}
-	}
-	fs.rmSync(aside, { force: true });
 }
 
 function fsyncDir(dir) {
@@ -221,58 +280,51 @@ function fsyncDir(dir) {
 	}
 }
 
-export function openFbsdFileDisk(file, { template = null, sizeBytes } = {}) {
+/** `exlock` is for tests: 0 uses the lock file also where the system can lock. */
+export function openFbsdFileDisk(file, { template = null, sizeBytes, exlock = O_EXLOCK } = {}) {
 	if (!Number.isSafeInteger(sizeBytes) || sizeBytes <= 0 || sizeBytes % SECTOR) throw new Error(`bad data disk size ${sizeBytes}`);
 	if (template && template.length !== sizeBytes) throw new Error(`the template is ${template.length} bytes, the disk ${sizeBytes}`);
-	const full = path.resolve(file);
-	const key = path.join(fs.realpathSync(path.dirname(full)), path.basename(full));
-	const lock = `${full}.lock`;
-	if (openHere.has(key)) return { disk: null, created: false, locked: true, release() {} };
-	const token = takeLock(lock);
-	if (token === null) return { disk: null, created: false, locked: true, release() {} };
-	openHere.add(key);
+	const given = path.resolve(file);
+	const token = randomBytes(16).toString("hex");
 	let created = false;
-	const tmp = `${full}.new-${process.pid}-${token}`;
+	if (!fs.existsSync(given)) {
+		if (!template) throw new Error(`${file} does not exist, and there is no template to make it from`);
+		created = makeImage(given, template, token);
+	}
+	const full = realName(given);
+	const lockFile = locksFiles(full, exlock, token) ? null : `${full}.lock`;
+	const locked = { disk: null, created, locked: true, lockFile, release() {} };
+	let fd = null;
+	if (lockFile && !makeLockFile(lockFile, token)) return locked;
 	try {
-		if (!fs.existsSync(full)) {
-			if (!template) throw new Error(`${file} does not exist, and there is no template to make it from`);
-			// Made beside it and linked into place, so a cut run leaves no half image,
-			// and one that something else made meanwhile is opened, not replaced.
-			const fd = fs.openSync(tmp, "wx", 0o644);
-			try {
-				writeAll(fd, template, 0);
-				fs.ftruncateSync(fd, sizeBytes);
-				fs.fdatasyncSync(fd);
-			} finally {
-				fs.closeSync(fd);
-			}
-			try {
-				fs.linkSync(tmp, full);
-				created = true;
-			} catch (e) {
-				if (e.code !== "EEXIST") throw e;
-			}
-			fs.rmSync(tmp, { force: true });
-			fsyncDir(path.dirname(full));
+		try {
+			fd = openLocked(full, exlock);
+		} catch (e) {
+			if (!lockFile || !UNSUPPORTED.has(e.code)) throw e;
+			fd = fs.openSync(full, "r+");
 		}
-		const disk = new FbsdFileDisk(full);
+		if (fd === null) {	// the image itself is locked, whatever the lock file says
+			if (lockFile) dropLockFile(lockFile, token);
+			return { ...locked, lockFile: null };
+		}
+		requireOneLink(full, fd);
+		const disk = new FbsdFileDisk(full, fd);
 		let released = false;
 		return {
 			disk,
 			created,
 			locked: false,
+			lockFile,
 			release() {
 				if (released) return;
 				released = true;
 				disk.close();
-				openHere.delete(key);
-				dropLock(lock, token);
+				if (lockFile) dropLockFile(lockFile, token);
 			},
 		};
 	} catch (e) {
-		fs.rmSync(tmp, { force: true });
-		openHere.delete(key);
-		dropLock(lock, token);
+		if (fd !== null) fs.closeSync(fd);
+		if (lockFile) dropLockFile(lockFile, token);
 		throw e;
 	}
 }

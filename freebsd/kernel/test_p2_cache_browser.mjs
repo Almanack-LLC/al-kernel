@@ -64,13 +64,14 @@ async function cdp(url) {
 	const ws = new WebSocket(url);
 	await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error("ws error")); });
 	let id = 1; const pending = new Map(); const listeners = new Map();
+	ws.onclose = () => { for (const p of pending.values()) p.rej(new Error("DevTools connection closed")); pending.clear(); };
 	ws.onmessage = (ev) => {
 		const m = JSON.parse(String(ev.data));
 		if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.rej(new Error(m.error.message)) : p.res(m.result); }
 		else if (m.method) for (const fn of listeners.get(m.method) ?? []) fn(m.params);
 	};
 	return {
-		send: (method, params = {}) => new Promise((res, rej) => { const i = id++; pending.set(i, { res, rej }); ws.send(JSON.stringify({ id: i, method, params })); }),
+		send: (method, params = {}) => new Promise((res, rej) => { const i = id++; if (ws.readyState !== WebSocket.OPEN) return rej(new Error("DevTools connection closed")); pending.set(i, { res, rej }); ws.send(JSON.stringify({ id: i, method, params })); }),
 		on: (method, fn) => { if (!listeners.has(method)) listeners.set(method, []); listeners.get(method).push(fn); },
 		close: () => { try { ws.close(); } catch {} },
 	};

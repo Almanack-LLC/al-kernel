@@ -17,9 +17,11 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { EVIDENCE } from "./evidence.mjs";
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const DEFAULT_SCHEMA_DIR = process.env.FBSD_SBOM_SCHEMA_DIR || "/private/tmp/freebsd-kernel-p0/dl/schemas";
-const DEFAULT_VALIDATOR_DIR = process.env.FBSD_SBOM_VALIDATOR_DIR || "/private/tmp/freebsd-kernel-p0/tools/sbom-validator";
+const DEFAULT_SCHEMA_DIR = process.env.FBSD_SBOM_SCHEMA_DIR || path.join(EVIDENCE, "sbom-schemas");
+const DEFAULT_VALIDATOR_DIR = process.env.FBSD_SBOM_VALIDATOR_DIR || path.join(EVIDENCE, "sbom-validator");
 
 function sha256Hex(buf) {
 	return createHash("sha256").update(buf).digest("hex");

@@ -22,25 +22,21 @@ import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlink
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import * as evidence from "./evidence.mjs";
 import { evaluateReleaseGate, walkBundleFiles } from "./release_gate.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "../..");
 const getFlag = (f) => { const i = process.argv.indexOf(f); return i > 0 ? process.argv[i + 1] : null; };
 const outJson = path.resolve(getFlag("--out") ?? path.join(HERE, "out/p2/pkgset_gate_result.json"));
-const AUDIT = path.join(REPO, "vendor/freebsd-kernel-audit/952b151d-8b2a73dc");
-const DATA = path.join(REPO, "vendor/freebsd-root/15.2.0/bootstrap-interactive-ca");
 const common = {
-	kernelGateDir: path.join(AUDIT, "report-notices"),
-	kernelDerivationDir: path.join(AUDIT, "derivation-ff14d95f"),
-	nshGateDir: path.join(REPO, "vendor/nsh-audit/0.9.0-24aaed6/terminal-page/gate-2026-12-24"),
+	kernelGateDir: evidence.KERNEL_GATE,
+	kernelDerivationDir: evidence.KERNEL_DERIVATION,
+	nshGateDir: evidence.NSH_GATE,
 };
-const INT = { bundleDir: path.join(HERE, "out/release-candidate-interactive"), rootClosureDir: path.join(DATA, "interactive/closure"), pkgsetClosureDir: path.join(DATA, "pkgset/closure") };
-const MIN = { bundleDir: path.join(HERE, "out/release-candidate"), rootClosureDir: null };
+const INT = { bundleDir: path.join(evidence.BUNDLES, "release-candidate-interactive"), rootClosureDir: evidence.INTERACTIVE_CLOSURE, pkgsetClosureDir: evidence.PKGSET_CLOSURE };
+const MIN = { bundleDir: path.join(evidence.BUNDLES, "release-candidate"), rootClosureDir: evidence.MINIMAL_CLOSURE };
 const tmp = mkdtempSync(path.join(os.tmpdir(), "fbsd-pkgset-gate-"));
-// The minimal root's report as its gate wrote it: the archived copy's SHA256SUMS came later.
-MIN.rootClosureDir = path.join(tmp, "minimal-closure");
-cpSync(path.join(REPO, "vendor/freebsd-root/15.2.0/bootstrap/closure-notices"), MIN.rootClosureDir, { recursive: true, filter: (f) => path.basename(f) !== "SHA256SUMS" });
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 
 const gate = (o) => {

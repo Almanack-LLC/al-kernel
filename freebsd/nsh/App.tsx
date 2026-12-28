@@ -144,7 +144,7 @@ function App() {
 				{disk() === "on" ? (
 					<View class="ml-auto flex-row items-center gap-2">
 						<Text accessibilityLabel="Data disk" class="text-xs text-muted-foreground">
-							/data saved in this browser
+							/data is kept in this browser
 						</Text>
 						{exited() ? (
 							<View class="flex-row items-center gap-2">
@@ -157,11 +157,22 @@ function App() {
 							</View>
 						) : null}
 					</View>
-				) : disk() === "failing" || disk() === "unsaved" ? (
+				) : disk() === "failing" ? (
 					<Text accessibilityLabel="Data disk" class="ml-auto text-xs text-destructive">
-						{disk() === "failing" ? "/data is not being saved (retrying): " : "/data: the last writes were not saved: "}
-						{diskError()}
+						/data is not being saved (retrying): {diskError()}
 					</Text>
+				) : disk() === "unsaved" ? (
+					<View class="ml-auto flex-row items-center gap-2">
+						<Text accessibilityLabel="Data disk" class="text-xs text-destructive">
+							/data: the last writes are not saved and only this page has them: {diskError()}
+						</Text>
+						<Text role="button" accessibilityLabel="Save /data again" onPress={() => host.post("freebsd.disk.retry", {})} class="px-1 text-xs text-foreground">
+							Save again
+						</Text>
+						<Text role="button" accessibilityLabel="Export /data" onPress={() => host.post("freebsd.disk.export", {})} class="px-1 text-xs text-foreground">
+							Export with them
+						</Text>
+					</View>
 				) : disk() === "unseeded" ? (
 					<Text accessibilityLabel="Data disk" class="ml-auto text-xs text-destructive">
 						no /data, nothing is saved: {diskError()}

@@ -254,7 +254,7 @@ To separate the candidate browser/Node runtime from legacy `pnpm build` (which
 copies GPL Linux `js/unkernel.wasm`) and legacy `freebsd/serve.ts` +
 `freebsd/boot.json` (confined to explicit dev control):
 
-- [host_allowlist.mjs](host_allowlist.mjs) pins the exact 34-file static
+- [host_allowlist.mjs](host_allowlist.mjs) pins the exact 44-file static
   transitive import closure of `js/core/kernel.ts`, rejects symlinks
   (`lstatSync`), verifies `realpathSync` containment, and enforces an **exact
   full SPDX `MIT` expression** (`hasExactMitSpdxHeader()` — rejecting mixed
@@ -262,18 +262,18 @@ copies GPL Linux `js/unkernel.wasm`) and legacy `freebsd/serve.ts` +
   `MIT WITH ...`, `MIT-0`, or secondary SPDX tags).
 - [candidate_manifest.json](candidate_manifest.json) and
   [serve_candidate.mjs](serve_candidate.mjs) enforce expected candidate kernel
-  SHA-256 + byte length (`74c2fc1f…02c72`, `18,137,017` B), project provenance
+  SHA-256 + byte length, project provenance
   alignment against [PIN.json](PIN.json), compiled Wasm import/export policy
-  (17 exact allowed imports, 5 required exports), and an unconditional denylist
+  (26 exact allowed imports, 5 required exports), and an unconditional denylist
   of known legacy/dev-control hashes (`freebsd/boot.json` hashes, live
   `js/unkernel.wasm` if present, `root-official.tar`, and `el0-test` kernels)
   even if renamed or referenced by a custom manifest.
 - [run_chromium.mjs](run_chromium.mjs) and [serve_candidate.mjs](serve_candidate.mjs)
   serve `/js/` exclusively through `resolveAuditedJsFile()` (no broad `/js/`
   subtree, no symlink passthrough, no `pnpm` dist, no `/freebsd/boot.json`).
-- Automated test (`node freebsd/kernel/test_host_packaging.mjs`,
-  `out/host_packaging_test_result.json`): **18/18 PASS** — verified exact-`MIT`
-  34-file closure, manifest + provenance + Wasm import/export enforcement, `200`
+- Automated test (`node freebsd/kernel/test_host_packaging.mjs`, a step of
+  `run_battery.sh`) — verifies exact-`MIT`
+  44-file closure, manifest + provenance + Wasm import/export enforcement, `200`
   on candidate routes, explicit `204` on `/favicon.ico`, `403`/`404` on all 12
   legacy/dev/traversal paths, symlink rejection, rejection of 6 mutated
   mixed/non-MIT SPDX expressions on `js/core/kernel.ts`, rejection of

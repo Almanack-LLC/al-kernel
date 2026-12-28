@@ -17,8 +17,9 @@
 //               renames and removes files leaves a disk that the next boot's
 //               dataup repairs (fsck_ffs -p) and mounts, with the earlier note,
 //               the churn's start marker and some of its files
-//   killed      the same with the process SIGKILLed: its lock is left behind,
-//               and the next boot takes it over and repairs the disk
+//   killed      the same with the process SIGKILLed: the next boot has
+//               the disk and repairs it. A lock file, where one is used, is left
+//               behind and refuses the disk until it is removed
 //   no_net      --no-net boots with lo0 only
 //   https       (--internet) https://example.com/ with the root's CA bundle,
 //               and wrong.host.badssl.com refused
@@ -123,7 +124,7 @@ const halt = "{2}kill -USR2 1\\n";
 
 // unclean: stopped from the host while it creates, renames and removes files,
 // once by --timeout (the kernel stops) and once by SIGKILL (the process dies,
-// leaving its lock): each time the next boot takes the disk, repairs it
+// where that leaves a lock file, removing it): each time the next boot takes the disk, repairs it
 // (fsck_ffs -p) and mounts it with the earlier note and the churn's start
 // marker and files. Names are checked, not contents: file data may not be
 // written back yet (the guest's syncer runs seconds behind), only metadata
@@ -143,10 +144,17 @@ const churnFiles = (r) => ((r.out.match(/^CHURN=(.*)$/m) ?? [])[1] ?? "").split(
 }
 {
 	const r1 = await run(["--interactive", "--data", IMG, "--no-net", "--timeout", "120", "--input", churn("k")], { killOn: /^CHURN_START$/m, killAfterMs: 6000 });
+	// The system's lock died with the process. A lock file stays, and keeps the
+	// disk from being opened until it is removed.
 	const lockLeft = existsSync(`${IMG}.lock`);
+	let refused = null;
+	if (lockLeft) {
+		refused = has(await run(["--interactive", "--data", IMG, "--no-net", "--timeout", "40", "--input", halt]), /data\.img\.lock is left over.*booting without \/data/);
+		rmSync(`${IMG}.lock`);
+	}
 	const r2 = await afterStop("k");
-	got.killed = { signal: r1.signal, marked: r1.marked, lock_left: lockLeft, files: churnFiles(r2), took_disk: !has(r2, /booting without \/data/) };
-	checks.killed = r1.signal === "SIGKILL" && r1.marked && lockLeft && got.killed.took_disk
+	got.killed = { signal: r1.signal, marked: r1.marked, lock_left: lockLeft, refused, files: churnFiles(r2), took_disk: !has(r2, /booting without \/data/) };
+	checks.killed = r1.signal === "SIGKILL" && r1.marked && refused !== false && got.killed.took_disk
 		&& r2.code === 0 && has(r2, /^dataup: \/dev\/wd0 on \/data$/m) && has(r2, /^AFTER_STOP$/m) && has(r2, /^STARTED_KEPT$/m) && got.killed.files > 0;
 }
 
