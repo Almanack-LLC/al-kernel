@@ -4,7 +4,8 @@
 # The FreeBSD checks that need only a clone (freebsd/check.sh). It builds no
 # kernel or root, boots nothing and publishes nothing. js/ is the SDK that the
 # FreeBSD hosts import. macOS, because the Node host's file locks
-# were tested there.
+# were tested there; Intel, because no arm64 runner was free in three attempts
+# (2026-12-29) and nothing here depends on the CPU.
 name: FreeBSD checks
 
 on:
@@ -25,7 +26,7 @@ concurrency:
 jobs:
   check:
     name: Checks without a build
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
