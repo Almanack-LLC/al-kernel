@@ -154,6 +154,9 @@ URL options (`?auto=`, `?configs=`, `?probes=`, `?scale=`). With the fix
 
 ## Release workflow (CI)
 
+`.github/workflows/freebsd.yml` only runs `freebsd/check.sh`, on changes to
+`freebsd/` or `js/`. Everything else here is about the release workflow.
+
 `.github/workflows/release.yml` is the source for what CI does; the
 maintainer runs it by hand from main (its `release` input unchecked makes
 it a smoke run). One job builds everything from source with

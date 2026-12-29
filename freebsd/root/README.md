@@ -466,7 +466,7 @@ with the apple one. The tar files' mtime is the release commit's committer
 time. Relinking the programs from scratch gave the same bytes, and the
 same roots.
 
-## Not done
+## What the roots ran, and their limits
 
 The roots run on the kernel (freebsd/kernel): `root-src.tar` ran the stock
 shell, `uname` and a clean halt on Node and Chromium (kernel `faa0c226...`,

@@ -11,6 +11,9 @@ networking and persistent storage. Use NSH for the console and keep the guest
 independently runnable. iOS and Android integration comes after the mobile Wasm
 runtime can consume the same guest artifacts and satisfy their host contract.
 
+[SUPPORT.md](SUPPORT.md) lists what works today, where it was tested, and what a
+release still needs.
+
 ## Release licensing requirement
 
 Ship zero GPL components in the FreeBSD kernel, root image, browser and Node
@@ -74,16 +77,8 @@ assets.
 | Performance | Formal 20 Node + 20 Chromium runs (80/80 passed, zero failures) were measured on the `5ca4d2bc…` stripped pair. **P1 ≥30% transport target is met on both profiles** (uncompressed): browser bytes before prompt drop **−50.0%** minimal (`29,557,294` → `14,787,716` B) and **−42.2%** interactive (`35,035,695` → `20,266,117` B). HTTP `br`/`gzip` negotiation in packaged `bin/serve_browser.mjs` (verified on `7a7775e0…`, `out/p1/p1_http_compression_result.json`) cuts Chromium wire bytes to **`3.56 MB`** minimal (**−75.89%**) / **`4.43 MB`** interactive (**−78.14%**; **−87.9% / −87.4%** vs the `29.6` / `35.0 MB` P0 baseline) and cuts `50 Mbps / 20 ms RTT` throttled nav-to-prompt p50 by **−53.92%** (`3,149 → 1,451 ms`) / **−60.29%** (`4,047 → 1,607 ms`). Clean poweroff via `trap "" TERM; kill -TERM -1; wait; kill -USR2 1` cuts shutdown latency from ~9.3 s (`/sbin/halt -p`) to **1.4–2.5 s** (single-user `init` skips `SIGTERM` on bare `kill -USR2 1`; `wait` only reaps direct children of the shell, so a bounded grace period or `rc.shutdown` is required before any root ships background daemons). Formal idle input-to-echo stays far below the 100 ms target (Node p95 19.7–19.9 ms; Chromium DOM+rAF p95 40.3–43.4 ms). Separately, reviewer scratch measurements on the pre-strip `73869b6d…` minimal bundle under a guest CPU busy loop (`vendor/kernel-review/p1-2026-12-22/REVIEW.md`, section 8; not part of the formal 20+20) recorded Node p95 19.0–19.3 ms and Chromium DOM+rAF p95 23.6–24.1 ms. See the full tables in `kernel/REPORT.md`. |
 | Mobile and IME | No FreeBSD acceptance on physical iOS/Android devices or real IME has been completed. The read-only readiness receipt records no Android device, simulated Apple devices only, and a Linux-specific sibling app factory. Keep the mobile runtime independent and deliver the MIT host contract as its integration boundary. |
 
-Current order: hand off `7a7775e0…` (`aca6aae1…`/`f075f97d…`) for independent
-verification of the memory-pressure fix, then re-run the **P1.3** memory-floor
-boundary bisection across both profiles (keeping **256 MiB** as the shipped
-default until verified data supports a change; earlier `52`/`92 MiB` probe
-points are not floors). Keep pkg, persistence, on-demand block reads, worker
-mode and multiple terminals behind measured need. Static nvi reports
-unsupported encoding conversion (the interactive root's only locale is
-C.UTF-8); recovery storage is
-volatile and user-database/notification limitations must remain disclosed. These
-checks do not establish Unicode vi, real IME or physical mobile support.
+This checkpoint is dated: its hashes and gates are those of 2026-12-23. What works on the
+current artifacts, with its limits, is in [SUPPORT.md](SUPPORT.md).
 
 ## P0 · Establish the GPL-free execution path
 
@@ -150,21 +145,15 @@ applicable quick checks whenever shared code changes.
    SYSINIT and user-space startup with the UFS/UZIP multi-user profile. Time
    shell readiness and multi-user readiness separately. Use a local login
    greeting that matches the selected profile when building our own root.
-2. **Read the distro image on demand (deferred).** Traced across `clean_src/wasi.c`
-   (`wasm_initrd_read`), `js/core/wasi.ts`, `js/core/kernel.ts`, and
-   `conf/UNKERNEL_SLICE`: the host exposes `initrd` as a sequential in-memory
-   WASI file (`0x200002`, no `fd_pread` or block-read import), and the kernel
-   has no host block-device driver (only preloaded `md0` mounted as
-   `tarfs:/dev/md0`). Implementing on-demand reads therefore requires a new
-   FreeBSD GEOM block driver, new host imports, and a host-contract revision.
-   Because current roots are only 5.6 MB and 11.1 MB raw (0.9 MB and 1.6 MB
-   offline Brotli-11) and DWARF stripping alone already exceeds the ≥30%
-   transport target (−50.0% minimal / −42.2% interactive raw; projected offline
-   3-blob Brotli-11 totals 2.94 MB / 3.65 MB, not yet measured HTTP wire bytes),
-   on-demand reads are **deferred** until a larger optional root
-   (e.g., `pkg`) is introduced. When needed, design the block driver with
-   digest-verified chunks, immutable URLs, and full-file fallback as originally
-   specified.
+2. **Read the root image on demand (deferred).** The host hands the root to the
+   kernel as a sequential in-memory WASI file (`initrd`), which it copies to
+   `md0` and mounts as `tarfs:/dev/md0`. The kernel now has a block driver
+   (`clean_src/wasm_blk.c`, for the data disk) and the hosts a block interface,
+   so on-demand reads can start from those: a second, read-only disk, with
+   digest-verified chunks, immutable URLs and a full-file fallback. They stay
+   deferred because a first visit downloads 8.6 MB in all, with an interactive
+   root of 29.2 MB unpacked. Measure the current root's share of the start and
+   of memory before deciding.
 3. **Find the memory floor.** Start from the tested 256 MiB quick-shell profile
    and explore lower sizes, for example 192 and 128 MiB, with a fresh instance
    at each size. Measure larger multi-user profiles separately. Record guest
@@ -282,7 +271,7 @@ The current candidate is the kernel `ff14d95f…` (host contract 4.0.0, 26
 allowed imports) with the interactive root `96ad7bf7…` and the minimal root
 `PIN.json` names. The hashes elsewhere in this file date the measurement or
 decision they stand next to. `freebsd/release.sh` builds, audits and tests
-both bundles from pinned inputs; agy's review is pending.
+both bundles from pinned inputs.
 
 P2 has the networking, package, persistent-disk and terminal-session paths
 (`REVIEW.md` sections 44–68). Terminal sessions are
@@ -363,8 +352,9 @@ keeps both, the pinned root, a locked disk, a page closed without a halt
 (the next boot's `fsck_ffs -p` and mount), the same while the guest creates,
 renames and removes files, Export and Import, and no disk with `?disk=0`.
 
-Node has the same features through the interactive bundle's
-`bin/run_node.mjs --interactive`, as unkernel's `node js/cli.ts` has them:
+Node has the console, network, packages and data disk through the interactive
+bundle's `bin/run_node.mjs --interactive`, as unkernel's `node js/cli.ts` has
+them, but no second terminal and no file upload:
 the console on the terminal (raw mode, its size; Ctrl-] and termination
 signals have the guest save /data first, `js/fbsd/full-sync.mjs`), the network
 on by default (this machine's sockets through `js/node/net.ts`, or
@@ -403,10 +393,12 @@ The guest's network follows unkernel's page: the page's NetStack answers
 DHCP and DNS (names get wispBackend's fake addresses), and TCP goes over
 one WebSocket to the bundle server's `/wisp/`. The relay
 (`kernel/wisp_relay.mjs`, MIT, shipped as `bin/wisp_relay.mjs`) accepts only
-the page's own origin. It carries TCP only, and connects only to public
-addresses: it resolves the name itself, refuses loopback, private,
-link-local, CGNAT, multicast and reserved ranges, and connects to the
-address it checked. It also refuses ports 0 and 25.
+the page's own origin, and carries TCP only. It connects only to public
+addresses: it resolves the name itself, refuses loopback, private, link-local,
+CGNAT, multicast and reserved ranges in every spelling of an address, takes
+IPv6 only from the global unicast range, and connects to the address it
+checked. It also refuses ports 0 and 25, and limits what it queues for a page
+and the name lookups of all pages together (`kernel/test_wisp_relay_unit.mjs`).
 `kernel/test_p2_net_browser.mjs` fetches through it by name (a file, and
 5 MiB with its md5), installs a package from `/pkg/` alongside, and checks
 three refusals: loopback and private addresses, a WebSocket from another
@@ -498,11 +490,17 @@ busybox; `REVIEW.md` section 54) on the same host, against the root
 | md5 of 8 MiB | 264 ms | 199 ms | 59 ms |
 | 300,000 awk iterations | 3.1 s | 7.3 s | 2.5 s |
 
-Without a JIT, FreeBSD's process creation costs 1.9–2.6 times Linux's on
-the same emulator core. That is kernel-side work, and the next P3 target
-before any JIT. The prompt on this root includes netup and fbsd-ttyd,
-which `/.profile` starts when the host gives the guest a network. The overall baseline remains **not complete** (physical mobile
-and real IME are open).
+Without a JIT, creating processes takes FreeBSD 1.9–2.6 times as long as
+Linux here. That compares two whole systems, not two kernels: the FreeBSD port
+runs user code on armuser and Linux on kwemu, and Linux's programs are one
+busybox where FreeBSD starts separate static ones. So the table does not say
+where the time goes. Next in P3: measure again on the current artifacts,
+profile fork, exec and wait, and optimize what the profile shows. The prompt on
+this root includes netup and fbsd-ttyd, which `/.profile` starts when the host
+gives the guest a network.
+
+The overall baseline remains **not complete**: [SUPPORT.md](SUPPORT.md) lists
+what is not verified, physical phones and a real input method among it.
 
 [freebsd-license]: https://github.com/stass/freebsd-unkernel/blob/main/README.md#license
 [freebsd-policy]: https://docs.freebsd.org/en/articles/license-guide/

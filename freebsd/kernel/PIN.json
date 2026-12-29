@@ -104,8 +104,8 @@
     "browser_loader_file_count": 30,
     "browser_loader_tree_sha256": "2c9cbe40aab0fc6e783eb18867ec39c4298a05b04fc313fcbfe865b0756be311",
     "package_file_count": 108,
-    "gate_summary_sha256": "1526c70dc81c3253f8b1e5cf97044cf70a61d0f775f717a188eba65d240a8f01",
-    "gate_files_tsv_sha256": "7ab524dd4d453af7709753a5632bea1335c9b3d2c0d93f910c2a1521ce323f66"
+    "gate_summary_sha256": "a8440b233667c37046505ad6519deb932eee15660c71534aa28ba70b2d9a1cb8",
+    "gate_files_tsv_sha256": "dcf2d86bc9ff72c2a6fc77970d450be7d94f472dca9cb318063e1441baadfc29"
   },
   "sbom_schemas": {
     "validator": {

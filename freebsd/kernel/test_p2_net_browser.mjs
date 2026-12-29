@@ -219,15 +219,17 @@ try {
 	const nodeMapped = await nb.lookup("net.test.local");
 	const nLo = await viaNode(nodeLocal);
 	const nOk = await viaNode(nodeMapped[0]);
+	// The same loopback, spelled as an IPv6 address, as a "name" the relay gets.
+	const nSpelled = await viaNode((await nb.lookup("0::ffff:7f00:1"))[0]);
 	nb.close();
 	const { isPublicAddress } = await import(pathToFileURL(path.join(bundleRoot, "bin", "wisp_relay.mjs")).href);
 	const table = { "127.0.0.1": false, "10.1.2.3": false, "172.16.0.1": false, "192.168.1.1": false, "169.254.169.254": false,
 		"100.64.0.1": false, "0.0.0.0": false, "224.0.0.1": false, "198.18.0.5": false, "::1": false, "::ffff:127.0.0.1": false,
-		"fd00::1": false, "fe80::1": false, "::ffff:7f00:1": false, "::ffff:8.8.8.8": true, "64:ff9b::a00:1": false, "8.8.8.8": true, "93.184.215.14": true, "2606:4700:4700::1111": true };
+		"0::ffff:7f00:1": false, "::127.0.0.1": false, "fd00::1": false, "fe80::1": false, "::ffff:7f00:1": false, "::ffff:8.8.8.8": true, "64:ff9b::a00:1": false, "8.8.8.8": true, "93.184.215.14": true, "2606:4700:4700::1111": true };
 	const tableBad = Object.entries(table).filter(([ip, want]) => isPublicAddress(ip) !== want).map(([ip]) => ip);
 	got.loopback = { gateway_rc: lo.rc, gateway_hello: /HELLO-THROUGH-WISP/.test(lo.out.split(`10.0.2.2:${PPORT}`).pop()), gateway_relay_streams: guestBlocked, node_localhost: { data: nLo.data.length, err: nLo.err },
-		node_mapped: { hello: /HELLO-THROUGH-WISP/.test(nOk.data) }, table_mismatches: tableBad };
-	checks.loopback = lo.rc !== 0 && !got.loopback.gateway_hello && guestBlocked === 0 && nLo.data.length === 0 && nLo.err !== null && got.loopback.node_mapped.hello && tableBad.length === 0;
+		node_spelled: { data: nSpelled.data.length, err: nSpelled.err }, node_mapped: { hello: /HELLO-THROUGH-WISP/.test(nOk.data) }, table_mismatches: tableBad };
+	checks.loopback = lo.rc !== 0 && !got.loopback.gateway_hello && guestBlocked === 0 && nLo.data.length === 0 && nLo.err !== null && nSpelled.data.length === 0 && nSpelled.err !== null && got.loopback.node_mapped.hello && tableBad.length === 0;
 
 	const ca = await a.run(`n=0; while IFS= read -r l; do case "$l" in "-----BEGIN CERTIFICATE-----") n=$((n+1));; esac; done < /etc/ssl/cert.pem; echo "CERTS=$n"; sha256 -q /etc/ssl/cert.pem /usr/share/certs/cert.pem`);
 	const caSums = ca.out.trim().split("\n").slice(-2);

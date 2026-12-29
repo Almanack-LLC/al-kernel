@@ -1203,7 +1203,7 @@ if (!passed) process.exit(1);
 // Self-contained browser server for the isolated FreeBSD/Wasm release-candidate bundle.
 
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { createServer } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
@@ -1277,6 +1277,9 @@ export function createBundleServer({ bundleRoot = BUNDLE_ROOT, cmdline = null, o
 	const lp = verified.hostContract.launch_parameters;
 	const resolvedCmdline = cmdline ?? lp.cmdline;
 	const nshRoot = realpathSync(path.join(bundleRoot, "nsh"));
+	// The page's files by their exact names. The file system takes other spellings too (more
+	// slashes, other capitals), and what is kept for each address would then have no limit.
+	const nshFiles = new Set(readdirSync(nshRoot, { recursive: true }).map((f) => f.split(path.sep).join("/")));
 	// The data disk template (interactive bundle): its bytes as verifySelfContainedBundle checked them.
 	const dataDiskPath = path.join(bundleRoot, "disk", "kwdata-ufs.img.gz");
 	const dataDiskBuf = existsSync(dataDiskPath) ? readFileSync(dataDiskPath) : null;
@@ -1343,8 +1346,8 @@ export function createBundleServer({ bundleRoot = BUNDLE_ROOT, cmdline = null, o
 	}
 
 	const server = createServer((req, res) => {
-		const url = new URL(req.url ?? "/", "http://127.0.0.1");
-		const p = url.pathname;
+		// Any page can make a browser send a request: nothing here may throw.
+		const p = URL.parse(req.url ?? "/", "http://127.0.0.1")?.pathname ?? null;
 		const chosenEnc = compression ? negotiateEncoding(req.headers["accept-encoding"]) : "identity";
 
 		const finishRaw = (status, body, contentType = "text/plain; charset=utf-8", extraHeaders = {}, contentEncoding = null) => {
@@ -1400,6 +1403,7 @@ export function createBundleServer({ bundleRoot = BUNDLE_ROOT, cmdline = null, o
 			return finishRaw(200, rawBuf, contentType, vary, null);
 		};
 
+		if (p === null) return finishRaw(400, "Bad Request");
 		if (p === "/favicon.ico") {
 			res.writeHead(204, { "cache-control": "no-store" });
 			res.end();
@@ -1441,7 +1445,7 @@ export function createBundleServer({ bundleRoot = BUNDLE_ROOT, cmdline = null, o
 				return finishRaw(403, "Forbidden");
 			}
 			const full = path.join(nshRoot, rel);
-			if (!existsSync(full)) return finishRaw(404, "Not found");
+			if (!nshFiles.has(rel) || !existsSync(full)) return finishRaw(404, "Not found");
 			const st = lstatSync(full);
 			if (st.isSymbolicLink() || !st.isFile()) return finishRaw(403, "Forbidden");
 			const realFull = realpathSync(full);
@@ -1457,8 +1461,8 @@ export function createBundleServer({ bundleRoot = BUNDLE_ROOT, cmdline = null, o
 		}
 		return finishRaw(404, "Not found");
 	});
+	// Without the relay nothing listens for "upgrade", and Node answers one as any other request.
 	const relay = wisp === false ? null : attachWispRelay(server, typeof wisp === "object" ? wisp : {});
-	if (!relay) server.on("upgrade", (_req, socket) => socket.end("HTTP/1.1 404 Not Found\\r\\nContent-Length: 0\\r\\n\\r\\n"));
 	return { server, verified, relay };
 }
 

@@ -18,9 +18,8 @@ type Tab = { key: number; label: string };
 
 function App() {
 	const terms = new Map<number, TerminalRef>();
-	// Host session id -> tab key, and the reverse (OPENING until the host answers).
+	// Tab key -> host session id (OPENING until the host answers). The host's events name the key.
 	const OPENING = -1;
-	const byId = new Map<number, number>();
 	const idOf = new Map<number, number>();
 	// A size that came while the session was opening.
 	const later = new Map<number, { cols: number; rows: number }>();
@@ -39,8 +38,6 @@ function App() {
 		terms.get(key)?.focus();
 	};
 	const drop = (key: number) => {
-		const id = idOf.get(key);
-		if (id !== undefined) byId.delete(id);
 		idOf.delete(key);
 		later.delete(key);
 		terms.delete(key);
@@ -64,10 +61,10 @@ function App() {
 	// A tab's first size opens its session with that size.
 	const open = (key: number, cols: number, rows: number) => {
 		idOf.set(key, OPENING);
-		host.call<{ id: number }>("freebsd.tab.open", { cols, rows }, { timeout: 15000 }).then(
+		host.call<{ id: number }>("freebsd.tab.open", { key, cols, rows }, { timeout: 15000 }).then(
 			({ id }) => {
+				// Closed, or its shell has exited, meanwhile.
 				if (!tabs().some((t) => t.key === key)) return host.post("freebsd.tab.close", { id });
-				byId.set(id, key);
 				idOf.set(key, id);
 				const size = later.get(key);
 				later.delete(key);
@@ -92,13 +89,9 @@ function App() {
 		disk.set(state);
 		diskError.set(error ?? "");
 	});
-	host.on<{ id: number; data: string }>("freebsd.tab.output", ({ id, data }) => {
-		const key = byId.get(id);
-		if (key !== undefined) terms.get(key)?.write(data);
-	});
-	host.on<{ id: number }>("freebsd.tab.exit", ({ id }) => {
-		const key = byId.get(id);
-		if (key !== undefined) drop(key);
+	host.on<{ key: number; data: string }>("freebsd.tab.output", ({ key, data }) => terms.get(key)?.write(data));
+	host.on<{ key: number }>("freebsd.tab.exit", ({ key }) => {
+		if (idOf.has(key)) drop(key);
 	});
 
 	return (

@@ -22,6 +22,12 @@
 //   exit                 `exit` in "sh 2" removes the tab
 //   close                closing "sh 1" removes it and ends its shell
 //                        (SIGHUP; gone, seen from the console)
+//   quick_close          tabs closed as soon as they are there leave nothing, and the
+//                        next one works
+//   exits_at_once        with a program that ends at once in place of the shell, the
+//                        tab goes by itself, 10 times
+//   halt_opening         a tab whose session the guest has not connected is gone as
+//                        soon as the system has halted
 //   halt                 clean poweroff, status "exited: halt (code 0)"
 //   clean                no page exception, no HTTP error
 // With --no-tabs (a root without fbsd-ttyd, the minimal one) it checks that
@@ -221,11 +227,61 @@ try {
 		await line(`n=0; while kill -0 ${got.sh1.pid} 2>/dev/null && [ $n -lt 100000 ]; do n=$((n+1)); done; kill -0 ${got.sh1.pid} 2>/dev/null && echo HUP_ALIVE_ || echo HUP_GONE_`);
 		got.close = (await waitText(CON, /\n(HUP_ALIVE_|HUP_GONE_)(?:\n|$)/, 60000))[1];
 		checks.close = JSON.stringify(tl2) === JSON.stringify([["console", true]]) && got.close === "HUP_GONE_";
+
+		const only = async (ms) => waitFor("the console alone", async () => (await tabs()).length === 1, ms);
+		for (let i = 0; i < 5; i++) {
+			await click(PLUS);
+			await waitFor("the new tab", async () => (await tabs()).length === 2, 5000);
+			await click('[aria-label^="Close sh "]');
+		}
+		await sleep(1500);	// the answers to those
+		got.quick_close = (await tabs()).map(([l]) => l);
+		await click(PLUS);
+		const last = (await waitFor("the next tab", async () => (await tabs())[1], 5000))[0];
+		await waitText(`FreeBSD ${last}`, /#$/, 15000);
+		await line("echo Q_$((6*7))");
+		await waitText(`FreeBSD ${last}`, /\nQ_42\n/);
+		checks.quick_close = got.quick_close.length === 1;
+		await line("exit");
+		await only(10000);
+
+		// Another daemon, whose "shell" is uname. The session's output and end come together.
+		await click('[role=tab][aria-label="console"]');
+		await waitFor("console focus", async () => (await focused()) === CON, 5000);
+		await line('trap "" TERM; kill -TERM -1');
+		await waitFor("no fbsd-ttyd", async () => (await attr(PLUS, "aria-disabled")) === "true", 10000);
+		await line("/usr/sbin/fbsd-ttyd -s /usr/bin/uname </dev/null >/dev/null 2>&1 &");
+		await waitFor("the other fbsd-ttyd", async () => (await attr(PLUS, "aria-disabled")) !== "true", 10000);
+		got.exits_at_once = 0;
+		for (let i = 0; i < 10; i++) {
+			await click(PLUS);
+			await sleep(100);	// it can be there and gone before the test looks
+			await only(5000);
+			got.exits_at_once++;
+		}
+		checks.exits_at_once = got.exits_at_once === 10;
+
+		// A stopped daemon keeps its connection and answers no open.
+		await click('[role=tab][aria-label="console"]');
+		await line("kill -STOP -1; echo STOPPED_$?_");
+		await waitText(CON, /\nSTOPPED_0_\n/);
+		await click(PLUS);
+		await waitFor("the tab that waits", async () => (await tabs()).length === 2, 5000);
+		await sleep(300);
+		got.opening = (await tabs()).length;
+		await click('[role=tab][aria-label="console"]');
+		await waitFor("console focus", async () => (await focused()) === CON, 5000);
 	}
 
 	await line("kill -USR2 1");
 	await waitFor("halt status", async () => /exited: halt \(code 0\)/.test(await ev("document.body.innerText")), 60000);
 	checks.halt = true;
+	if (!noTabs) {
+		const t0 = Date.now();
+		await waitFor("no tab but the console", async () => (await tabs()).length === 1, 15000);
+		got.halt_opening_ms = Date.now() - t0;
+		checks.halt_opening = got.opening === 2 && got.halt_opening_ms < 2000;
+	}
 } catch (e) {
 	error = String(e?.stack ?? e);
 	// Each terminal's last lines, for the report.
@@ -236,7 +292,7 @@ got.http_errors = httpErrors;
 got.off_origin_requests = offOrigin;
 checks.clean = pageExceptions.length === 0 && httpErrors.length === 0 && offOrigin.length === 0;
 const names = noTabs ? ["plus_disabled_early", "plus_stays_disabled", "console", "halt", "clean"]
-	: ["plus_disabled_early", "ready", "open", "size", "switch", "second", "interrupt", "resize", "isolated", "exit", "close", "halt", "clean"];
+	: ["plus_disabled_early", "ready", "open", "size", "switch", "second", "interrupt", "resize", "isolated", "exit", "close", "quick_close", "exits_at_once", "halt_opening", "halt", "clean"];
 for (const n of names) checks[n] = checks[n] === true;
 const report = {
 	test: noTabs ? "p23_tabs_browser_minimal" : "p23_tabs_browser",

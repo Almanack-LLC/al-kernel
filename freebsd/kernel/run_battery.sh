@@ -114,6 +114,8 @@ step wasm-blk-unit "$N" test_wasm_blk_unit.mjs
 step datadisk-inodes-unit python3 -I "$REPO/freebsd/root/test_datadisk_inodes.py" "$INT/disk/kwdata-ufs.img.gz"
 step idb-disk-unit "$N" test_idb_disk_unit.mjs --out "$L/idb-disk-unit.json"
 step full-sync-unit "$N" --test test_full_sync_unit.mjs
+step wisp-relay-unit "$N" test_wisp_relay_unit.mjs --out "$L/wisp-relay-unit.json"
+step tty-host-unit "$N" test_tty_host_unit.mjs --out "$L/tty-host-unit.json"
 mkdir -p "$K/out/tmp"	# a second file system, where the checkout is on one
 times 3 file-disk-unit "$N" test_file_disk_unit.mjs --dir "$K/out/tmp"
 rmdir "$K/out/tmp" 2> /dev/null
@@ -148,6 +150,7 @@ times 3 tabs-browser "$N" test_p23_tabs_browser.mjs --bundle "$INT"
 step tabs-browser-minimal "$N" test_p23_tabs_browser.mjs --bundle "$MIN" --no-tabs --out "$L/tabs-browser-minimal.json"
 times 3 data-browser "$N" test_p2_data_browser.mjs --bundle "$INT"
 step data-browser-noautosave "$N" test_p2_data_browser.mjs --bundle "$INT" --no-autosave --out "$L/data-browser-noautosave.json"
+step server-requests "$N" test_server_requests.mjs --bundle "$INT" --out "$L/server-requests.json"
 times 3 net-browser "$N" test_p2_net_browser.mjs --bundle "$INT"
 times 3 cache-browser "$N" test_p2_cache_browser.mjs --bundle "$INT"
 times 3 upload-browser "$N" test_p2_upload_browser.mjs --bundle "$INT"

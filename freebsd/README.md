@@ -5,11 +5,13 @@
 ## FreeBSD candidate
 
 The candidate boots an actual FreeBSD kernel and a native FreeBSD/arm64
-userland in Node and Chromium. The root is a read-only
+userland in Node and Chromium. [SUPPORT.md](SUPPORT.md) lists what works, where it
+was tested and what is missing. The root is a read-only
 `tarfs:/dev/md0` image supplied as an initrd. The browser console uses NSH.
 [release.sh](release.sh) builds both bundles (kernel, roots, NSH page) from
 pinned inputs, runs their license gates and tests them; its header lists the
-steps. The repository's release workflow (`.github/workflows/release.yml`)
+steps. [check.sh](check.sh) runs the checks that need only a clone. The
+repository's release workflow (`.github/workflows/release.yml`)
 publishes the Linux version only. The parts are described in the
 [kernel report](kernel/REPORT.md#standard-candidate-entry-commands--scope)
 and the [root build](root/README.md). The [host ABI](kernel/HOST_ABI.md)

@@ -57,7 +57,7 @@
 // Carries the protocol expected by freebsd/nsh/App.tsx:
 //   app -> host: call freebsd.boot {cols, rows}; post freebsd.input {data},
 //                freebsd.resize {cols, rows}
-//                call freebsd.tab.open {cols, rows} -> {id}; post
+//                call freebsd.tab.open {key, cols, rows} -> {id}; post
 //                freebsd.tab.input {id, data}, freebsd.tab.resize
 //                {id, cols, rows}, freebsd.tab.close {id},
 //                freebsd.disk.export, freebsd.disk.retry, freebsd.disk.import, freebsd.upload
@@ -68,7 +68,8 @@
 //                freebsd.exit {code, reason}, freebsd.disk {state, error?},
 //                freebsd.tabs {ready}
 //                (fbsd-ttyd connected or gone), freebsd.tab.output
-//                {id, data}, freebsd.tab.exit {id, status}
+//                {key, data}, freebsd.tab.exit {key, status}: `key` as the
+//                open named it, as they can come before its answer
 
 const OUTPUT_BATCH_MS = 4;
 
@@ -357,18 +358,24 @@ export async function createHost(player) {
 		status(kept ? "/data is still not saved" : "saved /data");
 	}
 
-	// One session's output, decoded and batched as the console's is.
-	async function openTab({ cols, rows }) {
+	// One session's output, decoded and batched as the console's is. Its events carry
+	// the page's own `key` of the tab: they can reach the page before the answer to
+	// this call, which has the session's id.
+	async function openTab({ key, cols, rows }) {
 		const dec = new TextDecoder();
 		let out = "", t = 0, id = 0;
 		const flushTab = () => {
 			t = 0;
-			if (out) player.hostEvent("freebsd.tab.output", { id, data: out });
+			if (out) player.hostEvent("freebsd.tab.output", { key, data: out });
 			out = "";
 		};
-		const s = await tty.open({
+		await tty.open({
 			cols,
 			rows,
+			onOpen: (s) => {
+				id = s.id;
+				tabs.set(id, s);
+			},
 			onData: (bytes) => {
 				out += dec.decode(bytes, { stream: true });
 				t ||= setTimeout(flushTab, OUTPUT_BATCH_MS);
@@ -378,11 +385,9 @@ export async function createHost(player) {
 				out += dec.decode();
 				flushTab();
 				tabs.delete(id);
-				player.hostEvent("freebsd.tab.exit", { id, status });
+				player.hostEvent("freebsd.tab.exit", { key, status });
 			},
 		});
-		id = s.id;
-		tabs.set(id, s);
 		return { id };
 	}
 
@@ -584,7 +589,7 @@ export async function createHost(player) {
 			if (name === "freebsd.tab.open") {
 				if (!kernel) return Promise.reject(new Error("the kernel is not running"));
 				const cols = args?.cols > 0 ? args.cols : 80, rows = args?.rows > 0 ? args.rows : 24;
-				return openTab({ cols, rows });
+				return openTab({ key: args?.key, cols, rows });
 			}
 			throw new Error(`no host function ${name}`);
 		},

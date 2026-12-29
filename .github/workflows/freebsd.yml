@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Almanack LLC
+#
+# The FreeBSD checks that need only a clone (freebsd/check.sh). It builds no
+# kernel or root, boots nothing and publishes nothing. js/ is the SDK that the
+# FreeBSD hosts import. macOS, because the Node host's file locks
+# were tested there.
+name: FreeBSD checks
+
+on:
+  push:
+    branches: [main]
+    paths: ["freebsd/**", "js/**", ".github/workflows/freebsd.yml"]
+  pull_request:
+    paths: ["freebsd/**", "js/**", ".github/workflows/freebsd.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: freebsd-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Checks without a build
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: freebsd/check.sh

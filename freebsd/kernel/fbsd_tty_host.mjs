@@ -16,8 +16,9 @@
 //   const tty = new FbsdTtyHost();
 //   new NetStack({ backend: tty.backend(inner) });
 //   await tty.ready();                       // fbsd-ttyd connected
-//   const s = await tty.open({ cols, rows, onData, onExit });
+//   const s = await tty.open({ cols, rows, onOpen, onData, onExit });
 //   s.write(bytes); s.resize(cols, rows); s.close();
+// onData and onExit can come before the await returns. onOpen(s) comes before both.
 //
 // Protocol (fbsd-ttyd.c has it too): the control connection starts with
 // "FBSD-TTYD 1\n"; the host sends "open ID COLS ROWS\n". A session
@@ -32,9 +33,9 @@ export const HOST_PORT = 7071;
 const HELLO = "FBSD-TTYD 1";
 const F_DATA = 0, F_WINSIZE = 1, F_EXIT = 2;
 const MAX_FRAME = 0xffff;
+const MAX_LINE = 256;	// longer than any line of the protocol
 
 const enc = new TextEncoder();
-const dec = new TextDecoder();
 
 function frame(type, payload) {
 	const out = new Uint8Array(3 + payload.length);
@@ -115,6 +116,7 @@ export class FbsdTtyHost {
 
 	acceptControl(ev) {
 		let buf = "";
+		const dec = new TextDecoder();
 		const state = { hello: false, conn: null };
 		state.conn = new LocalConnection(ev, (data) => {
 			buf += dec.decode(data, { stream: true });
@@ -131,31 +133,31 @@ export class FbsdTtyHost {
 					this.onReady?.(true);
 				}
 			}
+			if (buf.length > MAX_LINE) state.conn.shut(new Error("not fbsd-ttyd"));
 		}, () => {
 			if (this.control !== state) return;
 			this.control = null;
+			this.failOpening(new Error("fbsd-ttyd has disconnected"));
 			this.onReady?.(false);
 		});
 		return state.conn;
 	}
 
 	acceptSession(ev) {
-		let head = "", s = null;
+		// The first line is text. What follows it, also in the same segment, is not.
+		let line = "", s = null;
 		const conn = new LocalConnection(ev, (data) => {
-			if (!s) {
-				head += dec.decode(data);
-				const nl = head.indexOf("\n");
-				if (nl < 0) return;
-				const m = /^session (\d+)$/.exec(head.slice(0, nl));
-				s = m && this.sessions.get(Number(m[1]));
-				if (!s || s.conn) { conn.shut(new Error("unknown session")); return; }
-				s.conn = conn;
-				const after = enc.encode(head.slice(nl + 1));
-				s.attached();
-				if (after.length) this.sessionBytes(s, after);
-				return;
-			}
-			this.sessionBytes(s, data);
+			if (s) return this.sessionBytes(s, data);
+			const nl = data.indexOf(0x0a);
+			line += String.fromCharCode(...data.subarray(0, nl < 0 ? MAX_LINE : Math.min(nl, MAX_LINE)));
+			if (nl < 0 && line.length < MAX_LINE) return;
+			const m = nl >= 0 && /^session (\d+)$/.exec(line);
+			const opening = m && this.sessions.get(Number(m[1]));
+			if (!opening || opening.conn) { conn.shut(new Error("unknown session")); return; }
+			s = opening;
+			s.conn = conn;
+			s.attached();
+			if (data.length > nl + 1) this.sessionBytes(s, data.subarray(nl + 1));
 		}, () => { if (s) this.ended(s, null); });
 		return conn;
 	}
@@ -185,16 +187,18 @@ export class FbsdTtyHost {
 
 	/**
 	 * A new session: a login shell on a new guest pty. Resolves when the
-	 * guest has connected it; rejects after `timeoutMs` without fbsd-ttyd.
+	 * guest has connected it; rejects after `timeoutMs`, or at once when
+	 * fbsd-ttyd or the system goes away before that.
 	 */
-	open({ cols = 80, rows = 24, onData = () => {}, onExit = () => {}, timeoutMs = 10000 } = {}) {
+	open({ cols = 80, rows = 24, onOpen = () => {}, onData = () => {}, onExit = () => {}, timeoutMs = 10000 } = {}) {
 		if (!this.control?.hello) return Promise.reject(new Error("fbsd-ttyd is not connected"));
 		const id = this.nextId++;
 		return new Promise((resolve, reject) => {
-			const timer = setTimeout(() => { this.sessions.delete(id); reject(new Error(`session ${id}: the guest did not connect`)); }, timeoutMs);
+			const fail = (err) => { clearTimeout(timer); this.sessions.delete(id); reject(err); };
+			const timer = setTimeout(() => fail(new Error(`session ${id}: the guest did not connect`)), timeoutMs);
 			const s = {
-				id, conn: null, rest: new Uint8Array(0), status: null, done: false, onData, onExit,
-				attached: () => { clearTimeout(timer); resolve(handle); },
+				id, conn: null, rest: new Uint8Array(0), status: null, done: false, onData, onExit, fail,
+				attached: () => { clearTimeout(timer); onOpen(handle); resolve(handle); },
 			};
 			const handle = {
 				id,
@@ -210,8 +214,14 @@ export class FbsdTtyHost {
 		});
 	}
 
+	/** Reject every open() whose session the guest has not connected. */
+	failOpening(err) {
+		for (const s of [...this.sessions.values()]) if (!s.conn) s.fail(err);
+	}
+
 	dropAll() {
-		for (const s of [...this.sessions.values()]) s.conn?.shut(null);
+		this.failOpening(new Error("the system has halted"));
+		for (const s of [...this.sessions.values()]) s.conn.shut(null);
 		this.control?.conn.shut(null);
 	}
 }
