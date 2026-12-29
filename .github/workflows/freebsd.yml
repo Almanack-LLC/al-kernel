@@ -4,8 +4,7 @@
 # The FreeBSD checks that need only a clone (freebsd/check.sh). It builds no
 # kernel or root, boots nothing and publishes nothing. js/ is the SDK that the
 # FreeBSD hosts import. Linux, because GitHub gave the job no macOS runner in
-# four attempts (2026-12-29). The disk test then covers the lock file, not
-# macOS's own locks: run freebsd/check.sh on a Mac for those.
+# four attempts (2026-12-29).
 name: FreeBSD checks
 
 on:

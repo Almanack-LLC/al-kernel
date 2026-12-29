@@ -116,9 +116,7 @@ step idb-disk-unit "$N" test_idb_disk_unit.mjs --out "$L/idb-disk-unit.json"
 step full-sync-unit "$N" --test test_full_sync_unit.mjs
 step wisp-relay-unit "$N" test_wisp_relay_unit.mjs --out "$L/wisp-relay-unit.json"
 step tty-host-unit "$N" test_tty_host_unit.mjs --out "$L/tty-host-unit.json"
-mkdir -p "$K/out/tmp"	# a second file system, where the checkout is on one
-times 3 file-disk-unit "$N" test_file_disk_unit.mjs --dir "$K/out/tmp"
-rmdir "$K/out/tmp" 2> /dev/null
+step file-disk-unit "$N" test_file_disk_unit.mjs --out "$L/file-disk-unit.json"
 step wasm-sync-node "$N" test_wasm_sync_node.mjs --wasm "$KO/kernel32.wasm" --initrd "$B/interactive/root-interactive.tar" --disk "$INT/disk/kwdata-ufs.img.gz"
 for s in 1 2 3 4 5; do step "recovery-node-$s" "$N" test_p2_recovery.mjs --bundle "$INT" --seed "$s" --out "$L/recovery-node-$s.json"; done
 step recovery-hang bash -c '! "$@" > "$0" && grep -q "^1 power_busy FAILED.*still running after 25 s" "$0"' "$L/recovery-hang.out" \

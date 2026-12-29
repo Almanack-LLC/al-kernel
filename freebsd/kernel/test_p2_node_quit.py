@@ -23,8 +23,6 @@
 #   no_disk       without --data there is nothing to save, and it quits at once
 #   early         SIGTERM as soon as the kernel prints: quits; the disk mounts next time
 #
-# Every case also checks that FILE.lock is gone.
-#
 #   python3 -I test_p2_node_quit.py [--bundle DIR] [--node NODE] [--out FILE] [CASE…]
 
 import json, os, pty, re, select, shutil, signal, subprocess, sys, tempfile, termios, time
@@ -126,11 +124,11 @@ def saved(name, act, tty=False, seconds=6):
     c = Cli(["--data", img], tty=tty)
     write(c, name)
     act(c)
-    r = got[name] = {"seconds": c.exit(), "exit": c.p.returncode, "lock_left": os.path.exists(img + ".lock"),
+    r = got[name] = {"seconds": c.exit(), "exit": c.p.returncode,
                      "said_quit": "exited: kind=stopped" in c.text(), "tail": c.text()[-300:]}
     if tty and c.rfd is not None: r["modes_restored"] = termios.tcgetattr(c.master) == c.modes
     r.update(read_back(img, name))
-    checks[name] = (r["seconds"] is not None and r["seconds"] < seconds and not r["lock_left"] and r["exit"] == 1
+    checks[name] = (r["seconds"] is not None and r["seconds"] < seconds and r["exit"] == 1
                     and r["read"] == name and r["halt_exit"] == 0 and r.get("modes_restored", True)
                     and (r["said_quit"] or c.rfd is None))
     os.unlink(img)
@@ -157,11 +155,11 @@ def failing(name, second):
         c.p.send_signal(signal.SIGTERM)
         if second:
             c.until(r"saving /data"); time.sleep(1); c.p.send_signal(signal.SIGTERM)
-        r = got[name] = {"seconds": c.exit(), "exit": c.p.returncode, "lock_left": os.path.exists(img + ".lock"),
+        r = got[name] = {"seconds": c.exit(), "exit": c.p.returncode,
                          "warned": "not everything may be saved" in c.text(),
                          "forced": "quitting now, without waiting" in c.text(), "tail": c.text()[-300:]}
     finally: os.unlink(flag)
-    ok = r["seconds"] is not None and r["exit"] == 1 and not r["lock_left"]
+    ok = r["seconds"] is not None and r["exit"] == 1
     checks[name] = ok and (r["seconds"] < 2 and r["forced"] if second else 4 < r["seconds"] < 8 and r["warned"])
     os.unlink(img)
 def halt_in_quit():
@@ -242,10 +240,10 @@ def no_disk():
 def early():
     img = os.path.join(work, "early.img")
     c = Cli(["--data", img]); c.until(r"FreeBSD"); c.p.send_signal(signal.SIGTERM)
-    r = got["early"] = {"seconds": c.exit(), "exit": c.p.returncode, "lock_left": os.path.exists(img + ".lock"), "tail": c.text()[-300:]}
+    r = got["early"] = {"seconds": c.exit(), "exit": c.p.returncode, "tail": c.text()[-300:]}
     c = Cli(["--data", img]); write(c, "early"); r["next_mounts"] = "dataup: /dev/wd0 on /data" in c.text()
     c.p.kill(); c.p.wait()
-    checks["early"] = r["seconds"] is not None and r["seconds"] < 8 and not r["lock_left"] and r["next_mounts"]
+    checks["early"] = r["seconds"] is not None and r["seconds"] < 8 and r["next_mounts"]
     os.unlink(img)
 
 CASES = {"ctrl_bracket": ctrl_bracket, "sigint": by_signal(signal.SIGINT), "sigterm": by_signal(signal.SIGTERM),

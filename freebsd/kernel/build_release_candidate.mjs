@@ -875,11 +875,8 @@ export async function verifyHostEngineForBundle(hostContract) {
 // root's /.profile mounts on /data (dataup) with HOME=/data/home. A missing
 // FILE is made from this bundle's template (disk/kwdata-ufs.img.gz, an empty
 // UFS2), as unkernel's --data is: the guest never formats a disk, and without
-// the template the system boots without /data. One process
-// at a time has FILE, by any name: another one boots without /data. On macOS and
-// FreeBSD the system locks it and unlocks it when its process dies; elsewhere,
-// and on a file system that cannot (a VM's shared folder), FILE.lock does, and one left by a killed process is yours to remove. A FILE
-// with a second hard link is refused.
+// the template the system boots without /data. As in unkernel, nothing locks
+// FILE: do not run two at a time on one FILE, that corrupts it.
 // Halt with \`kill -USR2 1\` (or poweroff) to unmount it clean. Ctrl-] and
 // SIGINT, SIGTERM and SIGHUP first have the guest save what it has written
 // (js/fbsd/full-sync.mjs, at most 5 seconds; a second one quits at once, but
@@ -986,8 +983,7 @@ async function nodeDataDisk(file) {
 		}
 	}
 	const opened = openFbsdFileDisk(path.resolve(file), { template, sizeBytes: DATA_DISK_BYTES });
-	if (opened.locked) process.stderr.write(\`[host] \${file} is open in another process\${opened.lockFile ? \`, or \${opened.lockFile} is left over (remove it if no process has the disk)\` : ""}: booting without /data\\n\`);
-	else if (opened.created) process.stderr.write(\`[host] made \${file} (from the bundle's template)\\n\`);
+	if (opened.created) process.stderr.write(\`[host] made \${file} (from the bundle's template)\\n\`);
 	return opened;
 }
 

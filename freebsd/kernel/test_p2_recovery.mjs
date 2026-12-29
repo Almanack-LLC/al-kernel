@@ -283,7 +283,6 @@ async function node() {
 			const t = setTimeout(() => { late = true; p.kill("SIGKILL"); }, WATCHDOG * 1000);
 			p.on("close", (code, signal) => { clearTimeout(t); resolve({ code, signal, late, says: Object.assign({}, ...out.split("\n").filter(Boolean).map((l) => JSON.parse(l))) }); });
 		});
-		fs.rmSync(`${image}.lock`, { force: true });	// where the image has a lock file, a killed owner leaves it
 		const k = { c, clean_flag_before: clean, stop, ...r.says, signal: r.signal };
 		if (r.late) k.error = `still running after ${WATCHDOG} s`;
 		const stopped = stop === "halt" || stop === "check" ? k.exit === "halt" && k.failure === null && r.signal === null

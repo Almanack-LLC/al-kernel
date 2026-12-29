@@ -12,18 +12,15 @@
 //   gateway     the guest reaches this machine's 127.0.0.1 at 10.0.2.2:PORT
 //   pkg         fbsd-pkg installs sed from the bundle's pkg/ (10.0.2.2:80)
 //   persist     a second boot reads what the first wrote, and the installed sed
-//   lock        a second process on the same FILE boots without /data
 //   unclean     a run stopped from the host (--timeout) while it creates,
 //               renames and removes files leaves a disk that the next boot's
 //               dataup repairs (fsck_ffs -p) and mounts, with the earlier note,
 //               the churn's start marker and some of its files
-//   killed      the same with the process SIGKILLed: the next boot has
-//               the disk and repairs it. A lock file, where one is used, is left
-//               behind and refuses the disk until it is removed
+//   killed      the same with the process SIGKILLed
 //   no_net      --no-net boots with lo0 only
 //   https       (--internet) https://example.com/ with the root's CA bundle,
 //               and wrong.host.badssl.com refused
-//   clean       no lock or half-made image is left behind
+//   clean       nothing is left beside the image
 //
 // node test_p2_node_cli.mjs [--bundle DIR] [--internet] [--out FILE]
 // (--out FILE also writes every run's console to FILE.consoles.txt)
@@ -109,22 +106,16 @@ const halt = "{2}kill -USR2 1\\n";
 	got.pkg_rc = line(r, "PKG_RC");
 }
 
-// persist, lock (a second process while the first runs)
+// persist
 {
-	const first = run(["--interactive", "--data", IMG, "--timeout", "100", "--input",
-		"\\n{3}sed s/first/PERSIST_OK/ ~/note.txt\\n{12}" + halt]);
-	await new Promise((r) => setTimeout(r, 5000));
-	const second = await run(["--interactive", "--data", IMG, "--no-net", "--timeout", "40", "--input",
-		"\\n{2}mount; echo MOUNT_DONE\\n" + halt]);
-	const r = await first;
+	const r = await run(["--interactive", "--data", IMG, "--timeout", "100", "--input",
+		"\\n{3}sed s/first/PERSIST_OK/ ~/note.txt\\n" + halt]);
 	checks.persist = r.code === 0 && has(r, /^PERSIST_OK$/m);
-	checks.lock = second.code === 0 && has(second, /is open in another process.*: booting without \/data/)
-		&& has(second, /^MOUNT_DONE$/m) && !has(second, / on \/data \(/);
 }
 
 // unclean: stopped from the host while it creates, renames and removes files,
-// once by --timeout (the kernel stops) and once by SIGKILL (the process dies,
-// where that leaves a lock file, removing it): each time the next boot takes the disk, repairs it
+// once by --timeout (the kernel stops) and once by SIGKILL (the process
+// dies): each time the next boot repairs the disk
 // (fsck_ffs -p) and mounts it with the earlier note and the churn's start
 // marker and files. Names are checked, not contents: file data may not be
 // written back yet (the guest's syncer runs seconds behind), only metadata
@@ -144,17 +135,9 @@ const churnFiles = (r) => ((r.out.match(/^CHURN=(.*)$/m) ?? [])[1] ?? "").split(
 }
 {
 	const r1 = await run(["--interactive", "--data", IMG, "--no-net", "--timeout", "120", "--input", churn("k")], { killOn: /^CHURN_START$/m, killAfterMs: 6000 });
-	// The system's lock died with the process. A lock file stays, and keeps the
-	// disk from being opened until it is removed.
-	const lockLeft = existsSync(`${IMG}.lock`);
-	let refused = null;
-	if (lockLeft) {
-		refused = has(await run(["--interactive", "--data", IMG, "--no-net", "--timeout", "40", "--input", halt]), /data\.img\.lock is left over.*booting without \/data/);
-		rmSync(`${IMG}.lock`);
-	}
 	const r2 = await afterStop("k");
-	got.killed = { signal: r1.signal, marked: r1.marked, lock_left: lockLeft, refused, files: churnFiles(r2), took_disk: !has(r2, /booting without \/data/) };
-	checks.killed = r1.signal === "SIGKILL" && r1.marked && refused !== false && got.killed.took_disk
+	got.killed = { signal: r1.signal, marked: r1.marked, files: churnFiles(r2) };
+	checks.killed = r1.signal === "SIGKILL" && r1.marked
 		&& r2.code === 0 && has(r2, /^dataup: \/dev\/wd0 on \/data$/m) && has(r2, /^AFTER_STOP$/m) && has(r2, /^STARTED_KEPT$/m) && got.killed.files > 0;
 }
 

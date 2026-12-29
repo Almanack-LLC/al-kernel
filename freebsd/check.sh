@@ -11,8 +11,7 @@
 # app's TSX), the record of the accepted run, the license gates' own rules, the
 # disk, sync, relay and terminal code of the hosts, and the block driver, compiled for this
 # machine. They do not boot a kernel and are no acceptance run: that is kernel/run_battery.sh, which needs
-# the built bundles. On Linux the disk test covers the lock file only, on macOS
-# also the system's own locks.
+# the built bundles.
 set -uo pipefail
 cd "$(dirname "$0")"
 N="${FBSD_NODE:-$(command -v node)}" ONLY="${1:-.}" FAILED=0 RAN=0

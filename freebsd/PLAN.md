@@ -361,15 +361,11 @@ on by default (this machine's sockets through `js/node/net.ts`, or
 `--net-wisp URL`; 10.0.2.2 is this machine's 127.0.0.1, except port 80,
 which serves fbsd-pkg's repository from the bundle's `pkg/`; `--no-net`),
 and `--data FILE`, the data disk in a file, made from the same template
-when missing and locked against a second process (`js/fbsd/file-disk.mjs`):
-with the system's lock on the image itself, which ends with the process, where
-that holds for every name of the file, and otherwise with `FILE.lock`, which
-stays after a killed process and is then removed by hand. An open that cannot
-find out which of the two it is fails, and the two exclude each other. An image
-with a second hard link is refused. `--input` and `--timeout` script it.
+when missing (`js/fbsd/file-disk.mjs`). As in unkernel, nothing locks the
+file. `--input` and `--timeout` script it.
 `kernel/test_p2_node_cli.mjs` runs it as a user does: the smoke mode, a new
 disk from the template, the gateway, a package install, a second boot that
-keeps both, the lock, a stop during file churn that the next boot repairs,
+keeps both, a stop during file churn that the next boot repairs,
 `--no-net`, and with `--internet` HTTPS through the root's CA bundle and a
 refused bad certificate.
 
