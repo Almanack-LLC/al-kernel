@@ -1,0 +1,103 @@
+# Accepted test run: every step of freebsd/kernel/run_battery.sh, 2026-12-29.
+#
+# commit is the source that was tested. The run was made on 1bbe13d with that
+# commit's changes not yet committed; run_battery.sh's digest of them, 08220d48,
+# comes out the same for 1985b0e.
+# Hashes are sha256. bundle-* are the bundles' distribution_allowlist.json,
+# which lists the hash of every file in them. evidence is the SHA256SUMS of the
+# logs and JSON reports, kept in vendor/kernel-review/p1-2026-12-22/p2-r85/.
+commit 1985b0e13279a0457185e6b34726e7a9591e1d05
+changes 08220d489a067e8c64350016a2aa62c45738789296cf8cc488297b9fe38f25cb
+host macOS 27.2.1 arm64 (Apple M4 VM), Node 24.24.0, Chrome 159.0.8154.113
+bundle-minimal 1970abc618410dca93430a9ac8caa7e86b6a64f1bd890b437d30461ce98624f8
+bundle-interactive c624b2404bc5b77d499251d8d3cb4f204d6e8b5babc3a29d05d5c85e5a269800
+kernel ff14d95f9efbae2afb072204b27a23314eb7058fc1f1327b573fb4b1517b43c0
+root-minimal 00deff6cdbd0e6622aa3261f8cdef31daaea62b808eb7f5381c46909c405a6f1
+root-interactive 96ad7bf7c855b6488bc9aa6b3725a45743d143bdaf07bbbd32ae409004fc6a4e
+disk-template 39e5bdab003a47edceab972fecaaf84dc7b054b01e2e8e68d5fe40b9ab506f0c
+pin 16ab7d262ccd225524cf3a69d825a07b522cbbdb23cc806e7f095eaeb6d5586d
+evidence 108ee8160dc068e1b5cd4e7fb7386e5c79badd74ba7644614bf177a7d9d4459d
+
+kderive pass 1s
+kclosure pass 1s
+gate-min pass 1s
+gate-int pass 3s
+pkgset-gate pass 31s
+host-packaging pass 0s
+release-candidate-minimal pass 84s
+host-contract-minimal pass 23s
+release-candidate-interactive pass 274s
+host-contract-interactive pass 31s
+interactive-bundle pass 8s
+refuse-gpl-program pass 4s
+refuse-unicode-elsewhere pass 4s
+refuse-mpl-elsewhere pass 3s
+refuse-mpl-sbom pass 4s
+refuse-mpl-host-file pass 4s
+wasm-blk-unit pass 6s
+datadisk-inodes-unit pass 1s
+idb-disk-unit pass 10s
+full-sync-unit pass 11s
+wisp-relay-unit pass 18s
+tty-host-unit pass 0s
+file-disk-unit-1 pass 65s
+file-disk-unit-2 pass 66s
+file-disk-unit-3 pass 66s
+wasm-sync-node pass 105s
+recovery-node-1 pass 48s
+recovery-node-2 pass 43s
+recovery-node-3 pass 55s
+recovery-node-4 pass 56s
+recovery-node-5 pass 55s
+recovery-hang pass 27s
+recovery-chromium-1 pass 32s
+recovery-chromium-2 pass 30s
+guest-accept pass 6s
+ui pass 11s
+vi pass 11s
+prefetch pass 5s
+ctrlc-flood pass 13s
+raw-utf8 pass 4s
+p21-net pass 15s
+p21-browser pass 28s
+p21b-node pass 11s
+p21b-browser-1 pass 37s
+p21b-browser-2 pass 36s
+p21b-browser-3 pass 38s
+p22-browser pass 21s
+ime-browser-1 pass 7s
+ime-browser-2 pass 8s
+ime-browser-3 pass 7s
+pty-node-1 pass 9s
+pty-node-2 pass 9s
+pty-node-3 pass 8s
+pty-browser-1 pass 9s
+pty-browser-2 pass 10s
+pty-browser-3 pass 9s
+tabs-browser-1 pass 10s
+tabs-browser-2 pass 10s
+tabs-browser-3 pass 10s
+tabs-browser-minimal pass 13s
+data-browser-1 pass 180s
+data-browser-2 pass 181s
+data-browser-3 pass 180s
+data-browser-noautosave pass 181s
+server-requests pass 5s
+net-browser-1 pass 10s
+net-browser-2 pass 9s
+net-browser-3 pass 9s
+cache-browser-1 pass 7s
+cache-browser-2 pass 7s
+cache-browser-3 pass 6s
+upload-browser-1 pass 6s
+upload-browser-2 pass 5s
+upload-browser-3 pass 5s
+node-cli-1 pass 83s
+node-cli-2 pass 82s
+node-cli-3 pass 83s
+node-quit-1 pass 62s
+node-quit-2 pass 60s
+node-quit-3 pass 61s
+node-cli-internet pass 99s
+net-browser-internet pass 11s
+82 passed, 0 failed, 0 skipped

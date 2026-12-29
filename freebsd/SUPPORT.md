@@ -9,12 +9,12 @@ That is not so yet. Anything not listed is not claimed.
 
 ## What was tested
 
-The full test run of 2026-12-28 ([record](acceptance/2026-12-28.txt)): 79 steps passed, none failed
+The full test run of 2026-12-29 ([record](acceptance/2026-12-29.txt)): 82 steps passed, none failed
 or skipped.
 
 | | |
 | --- | --- |
-| Source | `1bbe13d` |
+| Source | `1985b0e` |
 | Kernel | `ff14d95f9efb`, FreeBSD 16.0-CURRENT, host contract 4.0.0 |
 | Minimal root | `00deff6cdbd0`, programs of FreeBSD 15.2 |
 | Interactive root | `96ad7bf7c855`, programs of FreeBSD 15.2 |
@@ -44,9 +44,9 @@ The steps are those of `kernel/run_battery.sh`.
 | UTF-8 typed and shown at the prompt | Yes | Yes | `raw-utf8`, `ui`, `ime-browser` |
 | Chinese input method | Not run | Partly: synthetic composition events, no real input method | `ime-browser` |
 | `vi` | Not run | Partly: ASCII only | `vi` |
-| More terminals beside the console | No | Partly, as tabs: see the known defects | `tabs-browser`; the guest's side also in Node: `pty-node` |
-| Network: TCP out, names, HTTPS with a CA bundle | Yes | Partly: see the known defect | `node-cli`, `net-browser`, `*-internet`, `p21-*` |
-| Reach the host's 127.0.0.1 from the guest | Yes, at 10.0.2.2 | Meant to be refused: see the known defect | `node-cli`, `net-browser` |
+| More terminals beside the console | No | Yes, as tabs | `tabs-browser`, `tty-host-unit`; the guest's side also in Node: `pty-node` |
+| Network: TCP out, names, HTTPS with a CA bundle | Yes | Yes | `node-cli`, `net-browser`, `*-internet`, `p21-*`, `wisp-relay-unit`, `server-requests` |
+| Reach the host's 127.0.0.1 from the guest | Yes, at 10.0.2.2 | No, refused | `node-cli`, `net-browser`, `wisp-relay-unit` |
 | `/data` kept across runs | Yes, in a file | Yes, in IndexedDB | `node-cli`, `data-browser` |
 | One owner of a data disk | Yes | Yes | `file-disk-unit`, `node-cli`, `data-browser` |
 | Save before quitting or when the page is hidden | Yes | Yes, as far as the browser gives it time | `node-quit`, `data-browser`, `wasm-sync-node` |
@@ -63,27 +63,26 @@ program `halt` itself is not covered by a step.
 
 ## Known defects
 
-The bundles of the run above have these. The source after `1bbe13d` fixes them, with the tests
-named; the table changes with the record of the next complete run.
+In the bundles of the run above the reviews left these small ones, beside the [limits](#limits) below.
+None was seen to fail in use:
 
-- **The relay can be led to the host's own network.** `kernel/wisp_relay.mjs` was meant to connect to
-  public addresses only, but took some spellings of an IPv4 address inside an IPv6 one, such as
-  `0::ffff:7f00:1`, for public. A program in the guest could then reach services on the relay's
-  127.0.0.1 and private network. With a bundle built before the fix, run untrusted programs with
-  `serve_browser.mjs --no-net`. (`wisp-relay-unit`, `net-browser`)
+- The relay does not check all of the WebSocket protocol: reserved bits, unknown opcodes, text messages.
+- The page's server ignores `identity;q=0` and `*` in `Accept-Encoding`.
+- `fbsd-ttyd` does not handle `POLLERR`, and takes the rest of an overlong control line for a new one.
+  A fix changes the interactive root.
+
+Do not use a bundle built from `1bbe13d` or earlier. `1985b0e` fixed these, with the tests named:
+
+- **The relay could be led to the host's own network.** `kernel/wisp_relay.mjs` took some spellings of
+  an IPv4 address inside an IPv6 one, such as `0::ffff:7f00:1`, for public. A program in the guest could
+  then reach services on the relay's 127.0.0.1 and private network. (`wisp-relay-unit`, `net-browser`)
 - **The relay's connections and memory.** A connection could outlive the page or stream it was made
-  for, also one whose client did not close its end; eight pages that went away without closing left no
-  place for another; and neither what the relay queued nor its name lookups had a limit.
-  (`wisp-relay-unit`)
+  for, and eight pages that went away without closing left no place for another. Neither what the relay
+  queued nor its name lookups had a limit. (`wisp-relay-unit`)
 - **Any web page could stop the server.** `serve_browser.mjs` ended with an error at a request whose
-  address is no URL, such as `//[`, which a page of any site can make the browser send; with
-  `--no-net` also when a client reset its connection. The running page then has no network and cannot
-  be loaded again. Requests for one file under many spellings of its address made the server's memory
-  grow. (`server-requests`)
-- **A session's first output could be garbled.** `kernel/fbsd_tty_host.mjs` decoded the start of a
-  session as text, and lost the rest when other bytes came with its first line. (`tty-host-unit`)
-- **Tabs that end while they open.** One still opening at a halt stayed for up to 10 s, and one whose
-  shell ended at once could stay for good. (`tty-host-unit`, `tabs-browser`)
+  address is no URL, such as `//[`, which a page of any site can make the browser send. (`server-requests`)
+- **A session's first output could be garbled**, and a tab that ended while it opened could stay.
+  (`tty-host-unit`, `tabs-browser`)
 
 ## Limits
 
@@ -101,7 +100,8 @@ named; the table changes with the record of the next complete run.
   stalled uploads at once a test lost 11, of 6 none. (`wisp-relay-unit`)
 - **The page's server** listens on 127.0.0.1 only and does not check the `Host` header. A web site that
   points its own name at 127.0.0.1 (DNS rebinding) can read the bundle, which holds nothing of the
-  user's, and use the relay to public addresses.
+  user's, and use the relay to public addresses. Its limits are per page or queue; there is none on the
+  connections or memory of the whole server. Do not make it reachable for others.
 - **`vi`** does not convert encodings, so editing anything but ASCII is not claimed. Its recovery
   files are in memory and are lost at a halt.
 - **Lost writes.** Killing the browser or the process can lose what was written in the last few
@@ -133,10 +133,9 @@ they may come.
 
 ## Before a public release
 
-- A complete run, with its record, of bundles without the known defects above.
 - The bundles cannot be built from a clone alone: `release.sh fetch` was never run, and the NSH
   source archive has to be supplied by hand (`FBSD_NSH_ARCHIVE`).
-- After that: a build and a complete test run from a new clone, in a new directory. It also checks
+- Then a build and a complete test run from a new clone, in a new directory. It also checks
   that the interactive root comes out the same in a second directory.
 - A FreeBSD release path. `.github/workflows/release.yml` publishes the Linux version, and starts
   on every `v*` tag, so a FreeBSD release must not use such a tag.

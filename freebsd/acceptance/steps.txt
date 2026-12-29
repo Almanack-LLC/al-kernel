@@ -1,5 +1,6 @@
 # The steps a run must have passed to be accepted, in the order of kernel/run_battery.sh.
 # check_record.py compares the record that SUPPORT.md names with this list.
+# An older record has the steps its run had: 79 on 2026-12-28.
 kderive
 kclosure
 gate-min
@@ -20,6 +21,8 @@ wasm-blk-unit
 datadisk-inodes-unit
 idb-disk-unit
 full-sync-unit
+wisp-relay-unit
+tty-host-unit
 file-disk-unit-1
 file-disk-unit-2
 file-disk-unit-3
@@ -62,6 +65,7 @@ data-browser-1
 data-browser-2
 data-browser-3
 data-browser-noautosave
+server-requests
 net-browser-1
 net-browser-2
 net-browser-3
