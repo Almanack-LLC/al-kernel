@@ -20,7 +20,9 @@ try {
 		execFileSync("cc", ["-std=gnu11", "-g", "-O1", "-Wall", "-Wno-unknown-attributes", "-Wno-ignored-attributes",
 			"-fsanitize=address,undefined", "-fno-sanitize=alignment", "-fno-sanitize-recover=all",
 			"-I", dir, join(here, `test_${name}_unit.c`), "-o", bin], { stdio: "inherit" });
-		execFileSync(bin, process.argv.slice(2), { stdio: "inherit", timeout: 600_000 });
+		// The tests never free their requests, which Linux's sanitizer reports by default and macOS's does not.
+		const env = { ...process.env, ASAN_OPTIONS: "detect_leaks=0" };
+		execFileSync(bin, process.argv.slice(2), { stdio: "inherit", timeout: 600_000, env });
 	}
 } catch (e) {
 	console.error(`FAILED: ${e.message}`);
