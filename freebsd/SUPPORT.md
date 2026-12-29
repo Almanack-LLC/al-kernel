@@ -9,12 +9,12 @@ That is not so yet. Anything not listed is not claimed.
 
 ## What was tested
 
-The full test run of 2026-12-29 ([record](acceptance/2026-12-29.txt)): 82 steps passed, none failed
+The second full test run of 2026-12-29 ([record](acceptance/2026-12-29-2.txt)): 80 steps passed, none failed
 or skipped.
 
 | | |
 | --- | --- |
-| Source | `1985b0e` |
+| Source | `331c2b8` |
 | Kernel | `ff14d95f9efb`, FreeBSD 16.0-CURRENT, host contract 4.0.0 |
 | Minimal root | `00deff6cdbd0`, programs of FreeBSD 15.2 |
 | Interactive root | `96ad7bf7c855`, programs of FreeBSD 15.2 |
@@ -47,8 +47,8 @@ The steps are those of `kernel/run_battery.sh`.
 | More terminals beside the console | No | Yes, as tabs | `tabs-browser`, `tty-host-unit`; the guest's side also in Node: `pty-node` |
 | Network: TCP out, names, HTTPS with a CA bundle | Yes | Yes | `node-cli`, `net-browser`, `*-internet`, `p21-*`, `wisp-relay-unit`, `server-requests` |
 | Reach the host's 127.0.0.1 from the guest | Yes, at 10.0.2.2 | No, refused | `node-cli`, `net-browser`, `wisp-relay-unit` |
-| `/data` kept across runs | Yes, in a file | Yes, in IndexedDB | `node-cli`, `data-browser` |
-| One owner of a data disk | Yes | Yes | `file-disk-unit`, `node-cli`, `data-browser` |
+| `/data` kept across runs | Yes, in a file | Yes, in IndexedDB | `file-disk-unit`, `node-cli`, `data-browser` |
+| A data disk that is in use is refused | No, as in unkernel | Yes, one tab at a time | `data-browser` |
 | Save before quitting or when the page is hidden | Yes | Yes, as far as the browser gives it time | `node-quit`, `data-browser`, `wasm-sync-node` |
 | Repair after a killed process, tab or browser | Yes | Yes | `recovery-*` |
 | Repair after a simulated power cut | Partly: may need `fsck_ffs -y` by hand | Not run | `recovery-node` |
@@ -109,8 +109,8 @@ Do not use a bundle built from `1bbe13d` or earlier. `1985b0e` fixed these, with
 - **A save that fails.** When the browser cannot store the disk (its quota is full, for example),
   everything written since the last good save is only in the page, however old it is, until a save
   or an export succeeds. The bar says so.
-- **Lock file.** On a file system without usable locks the Node host uses `FILE.lock`. A killed
-  process leaves it behind, and the disk stays refused until the user removes it.
+- **One process per `--data` file.** In Node nothing stops a second process from opening the same file,
+  and two at once corrupt it.
 - **Disk.** 64 MiB, no journal. `dataup` never runs `fsck_ffs -y` by itself, because it can drop
   damaged files.
 
