@@ -77,23 +77,38 @@ const COMMON = [
 	["cc", `printf 'int puts(const char*);int main(void){return puts("built here")<0;}' > c.c && cc -o c c.c && ./c`, /^built here$/m, 600],
 ];
 
-export const testsOf = (o) => [...(o.single ? SINGLE : NORMAL), ...COMMON];
+/** With `pkg`: FreeBSD's package manager with the real repository, first start and second. */
+const PKG = [
+	["pkg-install", "su root -c 'env ASSUME_ALWAYS_YES=yes pkg install tree'", /^New packages to be INSTALLED:[^]*\ttree: /m, 900],
+	["pkg-abi", "pkg config abi", /^FreeBSD:15:aarch64\n$/],
+];
+const PKG_AGAIN = [
+	["pkg-delete", "su root -c 'pkg delete -y tree' && pkg info; test ! -e /usr/local/bin/tree", /^pkg-\d(?!.*\ntree-)/m, 300],
+];
+const PKG_RUN = [
+	["pkg-run", "tree --version && tree --noreport /etc/ssh", /^tree v\d[^]*^\/etc\/ssh\n[^]*sshd_config\n$/m],
+	["pkg-check", "pkg info -E tree && su root -c 'pkg check -s tree'", /^tree-\d/, 120],
+];
+
+export const testsOf = (o) => o.pkg ? (o.again ? [...PKG_RUN, ...PKG_AGAIN] : [...PKG, ...PKG_RUN]) : [...(o.single ? SINGLE : NORMAL), ...COMMON];
 
 /** Options every runner takes (node:util parseArgs). */
 export const OPTIONS = {
-	single: { type: "boolean" },
-	memory: { type: "string", default: "256" }, only: { type: "string" }, skip: { type: "string", default: "" },
+	single: { type: "boolean" }, pkg: { type: "boolean" },
+	memory: { type: "string", default: "2048" }, only: { type: "string" }, skip: { type: "string", default: "" },
 	again: { type: "boolean" }, run: { type: "string", multiple: true, default: [] }, verbose: { type: "boolean" },
 };
 
 /**
  * Run the list. `host` has the classes of js/core and FbsdTtyHost. `o` holds
- * OPTIONS' values: single (the single-user shell), only or skip (names), again
- * (first check what an earlier run left on the disk), run (more commands). onPrompt
+ * OPTIONS' values: single (the single-user shell), pkg (install, use and, with
+ * again, remove a package, instead of the list), only or skip (names), again
+ * (first check what an earlier run left on the disk), run (more commands).
+ * `backend` is the guest's way out, needed for pkg. onPrompt
  * is called at the first prompt. With leave(kernel, exited) the guest is not
  * halted: it is called after the list, and the machine is left as it is.
  */
-export async function probe({ Kernel, NetStack, fetchRoutes, FbsdTtyHost }, { module, disk, o, onText = () => {}, onLog = () => {}, onPrompt = () => {}, tests = testsOf(o), leave }) {
+export async function probe({ Kernel, NetStack, fetchRoutes, FbsdTtyHost }, { module, disk, o, backend, onText = () => {}, onLog = () => {}, onPrompt = () => {}, tests = testsOf(o), leave }) {
 	const unknown = [o.only, o.skip].flatMap((l) => l ? l.split(",") : []).filter((n) => !tests.some(([name]) => name === n));
 	if (unknown.length) throw new Error(`no such check: ${unknown}`);
 	let text = "", ended = null, wake = () => {};
@@ -101,7 +116,7 @@ export async function probe({ Kernel, NetStack, fetchRoutes, FbsdTtyHost }, { mo
 	const decoder = new TextDecoder();
 	const cmdline = o.single ? `-s ${CMDLINE}` : CMDLINE;
 	const tty = new FbsdTtyHost();
-	const net = new NetStack({ backend: tty.backend(fetchRoutes(undefined, { "web.test": async () => new Response("hello from the host\n") })) });
+	const net = new NetStack({ backend: tty.backend(fetchRoutes(backend, { "web.test": async () => new Response("hello from the host\n") })) });
 	const kernel = new Kernel({
 		module, memoryMiB: Number(o.memory), cmdline, cpus: 1, jit: false, disks: [disk], net,
 		write: (chunk) => {
@@ -152,7 +167,7 @@ export async function probe({ Kernel, NetStack, fetchRoutes, FbsdTtyHost }, { mo
 		await until(o.single ? /# $/ : /\$ $/, 0, 120);
 		boot_ms = Math.round(performance.now() - t0);
 		onPrompt();
-		await sh("unset ENV; PS1='# '; export PATH=/sbin:/bin:/usr/sbin:/usr/bin TERM=vt100; stty rows 24 columns 80");
+		await sh("unset ENV; PS1='# '; export PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin TERM=vt100; stty rows 24 columns 80");
 		if (!o.single) {
 			const out = text.slice(text.indexOf("Trying to mount root"));
 			results.push({ name: "start", ok: !BAD_START.test(out) && (!o.again || out.includes("FILE SYSTEM CLEAN; SKIPPING CHECKS")), out });

@@ -8,6 +8,9 @@
 //   probe_node.mjs --kernel kernel32.wasm --disk COPY --out report.json
 //                  [--memory MiB] [--only NAME,...] [--skip NAME,...]
 //                  [--single] [--again] [--run COMMAND]... [--verbose]
+//                  [--pkg]
+//
+// --pkg downloads a package from pkg.FreeBSD.org; nothing else needs a network.
 
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -17,6 +20,7 @@ import { Kernel } from "../../js/core/kernel.ts";
 import { fetchRoutes } from "../../js/core/net-fetch.ts";
 import { NetStack } from "../../js/core/net.ts";
 import { FileDisk } from "../../js/node/disk.ts";
+import { directBackend } from "../../js/node/net.ts";
 import { FbsdTtyHost } from "../kernel/fbsd_tty_host.mjs";
 import { OPTIONS, probe, summary } from "./probe.mjs";
 
@@ -24,7 +28,7 @@ const { values: o } = parseArgs({ options: { ...OPTIONS, kernel: { type: "string
 const wasm = readFileSync(o.kernel);
 const disk = new FileDisk(o.disk);
 const r = await probe({ Kernel, NetStack, fetchRoutes, FbsdTtyHost }, {
-	module: new WebAssembly.Module(wasm), disk, o,
+	module: new WebAssembly.Module(wasm), disk, o, backend: o.pkg ? directBackend() : undefined,
 	onText: (s) => { if (o.verbose) process.stdout.write(s); },
 	onLog: (m) => { if (o.verbose) process.stderr.write(`${m}\n`); },
 });

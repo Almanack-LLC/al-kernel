@@ -1,0 +1,37 @@
+SPDX-License-Identifier: BSD-2-Clause
+Copyright (C) 2026 Almanack LLC
+
+Subject: vm: do not read an unset wait flag in kmem_malloc() without NUMA
+
+--- a/sys/vm/vm_kern.c
++++ b/sys/vm/vm_kern.c
+@@ -391,6 +391,9 @@
+ 
+ 	start_segind = -1;
+ 
++#ifdef VM_KVA_FLAT
++	di.di_flags = flags;	/* the iterator sets it only with NUMA */
++#endif
+ 	if (vm_domainset_iter_policy_init(&di, ds, &domain, &flags) != 0)
+ 		return (NULL);
+ #ifdef VM_KVA_FLAT
+@@ -501,6 +504,9 @@
+ 
+ 	start_segind = -1;
+ 
++#ifdef VM_KVA_FLAT
++	di.di_flags = flags;	/* the iterator sets it only with NUMA */
++#endif
+ 	if (vm_domainset_iter_policy_init(&di, ds, &domain, &flags))
+ 		return (NULL);
+ #ifdef VM_KVA_FLAT
+@@ -611,6 +617,9 @@
+ 	void *addr;
+ 	int domain;
+ 
++#ifdef VM_KVA_FLAT
++	di.di_flags = flags;	/* the iterator sets it only with NUMA */
++#endif
+ 	if (vm_domainset_iter_policy_init(&di, ds, &domain, &flags) != 0)
+ 		return (NULL);
+ #ifdef VM_KVA_FLAT

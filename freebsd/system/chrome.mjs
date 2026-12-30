@@ -13,6 +13,7 @@ import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 
 import { distroReply } from "../../web/server/range.ts";
+import { attachWispRelay } from "../kernel/wisp_relay.mjs";
 
 const HERE = import.meta.dirname, JS = path.resolve(HERE, "../../js");
 const CHROME = process.env.CHROME_BIN || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -34,6 +35,7 @@ const page = (body) => `<!doctype html><meta charset="utf-8"><title>FreeBSD syst
 <script type="module">
 import { Kernel } from "/js/core/kernel.ts";
 import { fetchRoutes } from "/js/core/net-fetch.ts";
+import { wispBackend } from "/js/core/net-wisp.ts";
 import { NetStack } from "/js/core/net.ts";
 import { FullSync } from "/js/fbsd/full-sync.mjs";
 import { openRootDisk } from "/js/fbsd/root-disk.mjs";
@@ -80,6 +82,7 @@ export async function serve({ wasm, images }) {
 		} else if (/^\/js\/(core|web)\/[\w-]+\.ts$/.test(url)) script(path.join(JS, url.slice(4)));
 		else res.writeHead(404).end();
 	});
+	const relay = attachWispRelay(server);	// the page's way out, as the bundle's server has it
 	await new Promise((r) => server.listen(0, "127.0.0.1", r));
 	return {
 		stats,
@@ -105,6 +108,7 @@ export async function serve({ wasm, images }) {
 			return r;
 		},
 		close() {
+			relay.close();
 			server.close();
 			server.closeAllConnections();
 		},
