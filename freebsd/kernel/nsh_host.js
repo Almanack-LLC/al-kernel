@@ -34,6 +34,19 @@
 // the page; dataup checks it with fsck_ffs -p on the next boot. A disk copied
 // while mounted is not consistent, so neither runs while the kernel does.
 //
+// With conf.system {file} (development only so far) the guest is the complete
+// system instead (freebsd/system): its root is the image at `file`, read by
+// ranges, and what it changes is kept in this browser (root-disk.mjs). There is
+// no /data then. The states are the same, with system: true in the event; in
+// "locked" nothing boots, and freebsd.boot.retry tries again. The export holds
+// the changes only (freebsd-system.fbsdchg.gz), an import takes those of the same
+// image, and freebsd.disk.reset drops them all.
+//
+// freebsd.shutdown halts the system as its user would, su root -c "shutdown -p
+// now" in a hidden session. Without fbsd-ttyd, or when it has not halted in
+// SHUTDOWN_MS, what it has written so far is saved and the machine is stopped;
+// that is no clean halt: programs still running can write after the save.
+//
 // Files of the host go into the guest as unkernel's page puts them there
 // (its drop.ts and upload.ts): files dropped on the page, or picked with
 // freebsd.upload, land in the guest's ~/Downloads (/data/home/Downloads with
@@ -60,12 +73,14 @@
 //                call freebsd.tab.open {key, cols, rows} -> {id}; post
 //                freebsd.tab.input {id, data}, freebsd.tab.resize
 //                {id, cols, rows}, freebsd.tab.close {id},
-//                freebsd.disk.export, freebsd.disk.retry, freebsd.disk.import, freebsd.upload
-//                (a file picker)
+//                freebsd.disk.export, freebsd.disk.retry, freebsd.disk.import,
+//                freebsd.disk.reset, freebsd.boot.retry, freebsd.shutdown,
+//                freebsd.restart (reloads the page, once the disk is saved),
+//                freebsd.upload (a file picker)
 //   host -> app: events freebsd.output {data}, freebsd.status {text},
 //                freebsd.uploaded {name, path, bytes},
 //                freebsd.upload.failed {name, error},
-//                freebsd.exit {code, reason}, freebsd.disk {state, error?},
+//                freebsd.exit {code, reason}, freebsd.disk {state, error?, system},
 //                freebsd.tabs {ready}
 //                (fbsd-ttyd connected or gone), freebsd.tab.output
 //                {key, data}, freebsd.tab.exit {key, status}: `key` as the
@@ -146,6 +161,9 @@ async function pkgRoute(req) {
 const NAME_MAX = 200;
 /** An upload's bounds: the prompt within, then the whole transfer within base + size at the slowest rate. */
 const UPLOAD_PROMPT_MS = 30000, UPLOAD_QUIET_MS = 400, UPLOAD_BASE_MS = 120000, UPLOAD_MIN_BYTES_PER_S = 256 * 1024;
+
+/** How long a shutdown may take before the machine is stopped. */
+const SHUTDOWN_MS = 60000;
 
 /** A file's name as the guest gets it: no "/" or NUL, not "." or "..", at most NAME_MAX bytes. */
 function guestName(name) {
@@ -240,6 +258,19 @@ async function openDataDisk(conf) {
 	return { state: "on", disks: [opened.disk], release: opened.release };
 }
 
+const rootDiskModule = () => import(new URL("/js/fbsd/root-disk.mjs", location.href).href);
+
+/** The complete system's disk, with openDataDisk()'s answer. */
+async function openSystemDisk({ file }) {
+	const { openRootDisk } = await rootDiskModule();
+	let disk = null;
+	const opened = await openRootDisk(file, { onPersistState: (err) => disk?.onPersistState?.(err), log: (m) => console.log(m) });
+	if (opened.locked) return { state: "locked", disks: undefined, release: () => {} };
+	disk = opened.disk;
+	navigator.storage?.persist?.().catch(() => {});	// ask the browser not to evict it
+	return { state: "on", disks: [disk], release: () => opened.close().then(() => ({ saved: true }), (error) => ({ saved: false, error })) };
+}
+
 async function preloadCandidate() {
 	if (typeof WebAssembly.Suspending !== "function" || typeof WebAssembly.promising !== "function") {
 		throw new Error("WebAssembly JSPI (WebAssembly.Suspending/promising) is required");
@@ -274,10 +305,16 @@ export async function createHost(player) {
 	let sync = null;	// the kernel's FullSync
 	let booting = null;
 	let size = null;
+	let system = null;	// conf.system
+	let stopping = false;
+	let running = null;	// settles when the kernel exits
 	let data = { state: "off", release: () => {} };
 	let released = null;	// the disk's close, once the kernel has exited
 	let kept = null;	// the disk, still open, while its last writes could not be saved
 	const status = (text) => player.hostEvent("freebsd.status", { text });
+	const errorText = (e) => e?.message || e?.name || String(e);
+	const diskState = (state, error) => player.hostEvent("freebsd.disk", { state, error, system: !!system });
+	const diskName = () => (system ? "the system" : "/data");
 
 	const decoder = new TextDecoder();
 	const encoder = new TextEncoder();
@@ -297,19 +334,30 @@ export async function createHost(player) {
 		size = { cols, rows };
 		status("loading candidate kernel32.wasm and initrd.tar");
 		const { conf, mod, initrdBytes } = await preloadPromise;
+		system = conf.system ?? null;
+		data = await (system ? openSystemDisk(system) : openDataDisk(conf));
+		diskState(data.state, data.error);
+		if (system && data.state === "locked") {
+			booting = null;	// for freebsd.boot.retry
+			return status("not started: this system is open in another tab");
+		}
+		let memoryMiB = conf.memoryMiB ?? 256, memoryFallbackMiB;
+		if (system) {
+			const m = await import(new URL("/js/web/memory.ts", location.href).href);
+			memoryMiB = conf.memoryMiB ?? m.autoMemoryMiB().mib;
+			memoryFallbackMiB = [...m.DEFAULT_MEMORY_FALLBACK_MIB];
+		}
 		const backend = await pageBackend(tty, fetchRoutes, wispBackend);
-		data = await openDataDisk(conf);
-		player.hostEvent("freebsd.disk", { state: data.state, error: data.error });
 		// Automatic saves failing (quota, an aborted transaction) and recovering.
-		if (data.disks?.[0]) data.disks[0].onPersistState = (err) =>
-			player.hostEvent("freebsd.disk", err ? { state: "failing", error: err.message || err.name || String(err) } : { state: "on" });
+		if (data.disks?.[0]) data.disks[0].onPersistState = (err) => (err ? diskState("failing", errorText(err)) : diskState("on"));
 
 		status("booting candidate kernel");
 		const initial = size;
 		kernel = new Kernel({
 			module: mod,
-			memoryMiB: conf.memoryMiB ?? 256,
-			cmdline: conf.cmdline ?? "-s",
+			memoryMiB,
+			memoryFallbackMiB,
+			cmdline: conf.cmdline ?? (system ? "vfs.root.mountfrom=ufs:/dev/wd0" : "-s"),
 			initrd: initrdBytes,
 			cpus: 1,
 			jit: false,
@@ -324,9 +372,9 @@ export async function createHost(player) {
 		if (size && size !== initial && size.cols > 0 && size.rows > 0) {
 			kernel.setConsoleSize(size.cols, size.rows);
 		}
-		status(`running candidate: ${conf.memoryMiB ?? 256} MiB, wasm32`);
+		status(`running candidate: ${memoryMiB} MiB, wasm32`);
 
-		const exited = kernel.boot();
+		const exited = running = kernel.boot();
 		sync = new FullSync(kernel, exited);
 		exited.then((r) => {
 			clearTimeout(timer);
@@ -347,15 +395,16 @@ export async function createHost(player) {
 		const res = await Promise.resolve(data.release({ keep: true })).catch((error) => ({ saved: false, error }));
 		if (data.state !== "on") return;
 		kept = res?.saved === false ? data.disks[0] : null;
-		player.hostEvent("freebsd.disk", kept ? { state: "unsaved", error: res.error?.message || res.error?.name || String(res.error) } : { state: "on" });
+		if (kept) diskState("unsaved", errorText(res.error));
+		else diskState("on");
 	}
 
 	async function retrySave() {
 		if (kernel || !released) return;
-		status("saving /data");
+		status(`saving ${diskName()}`);
 		released = released.then(() => (kept ? closeDisk() : undefined));
 		await released;
-		status(kept ? "/data is still not saved" : "saved /data");
+		status(kept ? `${diskName()} is still not saved` : `saved ${diskName()}`);
 	}
 
 	// One session's output, decoded and batched as the console's is. Its events carry
@@ -396,31 +445,39 @@ export async function createHost(player) {
 		if (kernel || data.state !== "on") throw new Error("this needs the data disk and a halted system");
 		await released;
 		if (kept) throw new Error("the last writes are not saved yet");
+		if (system) {
+			const opened = await (await rootDiskModule()).openRootDisk(system.file);
+			if (opened.locked) throw new Error("the system is open in another tab");
+			try { return await fn(opened.disk); } finally { await opened.close(); }
+		}
 		const { openFbsdDataDisk } = await idbDiskModule();
 		const opened = await openFbsdDataDisk({ sizeBytes: DATA_DISK_BYTES });
 		if (opened.locked || !opened.disk) throw new Error("the data disk is open in another tab");
 		try { return await fn(opened.disk); } finally { await opened.release(); }
 	}
 
-	// The whole data disk, downloaded as freebsd-data.img.
+	// The whole data disk, downloaded as freebsd-data.img, or the system's changes.
 	async function exportDisk() {
-		status("exporting /data");
+		status(`exporting ${diskName()}`);
 		await released;
+		const read = system
+			? async (disk) => (await (await rootDiskModule()).exportChanges(disk)).blob
+			: async (disk) => new Blob([await disk.exportImage({ current: disk === kept })], { type: "application/octet-stream" });
 		let image;
 		if (kept) {
-			const reading = kept.exportImage({ current: true });
+			const reading = read(kept);
 			released = reading.then(() => {}, () => {});	// a new try to save waits for it
 			image = await reading;
-		} else image = await withHaltedDisk((disk) => disk.exportImage());
+		} else image = await withHaltedDisk(read);
 		const a = document.createElement("a");
-		a.href = URL.createObjectURL(new Blob([image], { type: "application/octet-stream" }));
-		a.download = "freebsd-data.img";
+		a.href = URL.createObjectURL(image);
+		a.download = system ? "freebsd-system.fbsdchg.gz" : "freebsd-data.img";
 		document.body.append(a);
 		a.click();
 		a.remove();
 		setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-		player.hostEvent("freebsd.disk.exported", { bytes: image.length });
-		status(`exported /data (${image.length} bytes)`);
+		player.hostEvent("freebsd.disk.exported", { bytes: image.size });
+		status(`exported ${diskName()} (${image.size} bytes)`);
 	}
 
 	// After the kernel has exited: replace the disk with a picked image, then reload.
@@ -428,18 +485,23 @@ export async function createHost(player) {
 		if (kernel || data.state !== "on") return status("import needs the data disk and a halted system");
 		const input = document.createElement("input");
 		input.type = "file";
-		input.setAttribute("aria-label", "Data disk image file");
+		input.setAttribute("aria-label", system ? "System changes file" : "Data disk image file");
 		input.style.display = "none";
 		input.addEventListener("change", async () => {
 			const file = input.files?.[0];
 			input.remove();
 			if (!file) return;
 			try {
-				if (file.size !== DATA_DISK_BYTES) throw new Error(`a data disk image is ${DATA_DISK_BYTES} bytes, ${file.name} is ${file.size}`);
-				const image = new Uint8Array(await file.arrayBuffer());
-				await withHaltedDisk((disk) => disk.importImage(image));
-				status("imported /data: restarting");
-				player.hostEvent("freebsd.disk.imported", { bytes: image.length });
+				if (system) {
+					const { importChanges } = await rootDiskModule();
+					await withHaltedDisk((disk) => importChanges(disk, file));
+				} else {
+					if (file.size !== DATA_DISK_BYTES) throw new Error(`a data disk image is ${DATA_DISK_BYTES} bytes, ${file.name} is ${file.size}`);
+					const image = new Uint8Array(await file.arrayBuffer());
+					await withHaltedDisk((disk) => disk.importImage(image));
+				}
+				status(`imported ${diskName()}: restarting`);
+				player.hostEvent("freebsd.disk.imported", { bytes: file.size });
 				setTimeout(() => location.reload(), 200);
 			} catch (e) {
 				status(`import failed: ${e.message}`);
@@ -447,6 +509,30 @@ export async function createHost(player) {
 		});
 		document.body.append(input);
 		input.click();
+	}
+
+	// After the kernel has exited: drop everything the system has changed, then reload.
+	async function resetDisk() {
+		if (!system) return;
+		await released;
+		await (kept ? kept.reset() : withHaltedDisk((disk) => disk.reset()));
+		status("reset: restarting");
+		setTimeout(() => location.reload(), 200);
+	}
+
+	async function shutdown() {
+		if (!kernel || stopping) return;
+		stopping = true;
+		status("shutting down");
+		const k = kernel;
+		if (ttyReady) {
+			hiddenSession("exec su root -c 'shutdown -p now'", SHUTDOWN_MS).catch(() => {});	// it ends with the system
+			if (await Promise.race([running.then(() => true), new Promise((r) => setTimeout(r, SHUTDOWN_MS))])) return;
+		}
+		const r = await sync.run();
+		if (kernel !== k) return;
+		if (!r.ok) console.log("[freebsd-candidate] sync before the stop:", r.reason);
+		k.stop({ reason: r.ok ? "stopped without a shutdown; what was written before the stop began is saved" : `stopped without a shutdown; the last writes may be missing (${r.reason})` });
 	}
 
 	// Uploads, one at a time, each in a hidden fbsd-ttyd session.
@@ -477,26 +563,42 @@ export async function createHost(player) {
 			uploading = false;
 		}
 	}
-	function uploadOne(file, name) {
+	async function uploadOne(file, name) {
 		const token = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 		uploads.set(token, { file, script: uploadScript(token, name, file.size) });
+		try {
+			const { status: st, out } = await hiddenSession(`exec /bin/sh -c 'fetch -q -o - http://10.0.2.2/upload/${token}/sh | /bin/sh'`,
+				UPLOAD_BASE_MS + Math.ceil(file.size / UPLOAD_MIN_BYTES_PER_S) * 1000);
+			const m = /FBSD-UPLOAD-OK ([^\r\n]*)\r?\n/.exec(out);
+			if (st === 0 && m) return m[1];
+			const last = out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").trim().split(/\r?\n/).filter(Boolean).pop() ?? "";
+			throw new Error(`exit status ${st}${last ? `: ${last}` : ""}`);
+		} finally {
+			uploads.delete(token);
+		}
+	}
+
+	/** Type `command` into a session of its own that no tab shows: its exit status and the end of its output. */
+	function hiddenSession(command, ms) {
 		return new Promise((resolve, reject) => {
 			const dec = new TextDecoder();
 			let out = "", session = null, sent = false, done = false, quiet = 0;
-			// Bounded: no prompt within PROMPT_MS, or the whole upload past its time, fails
-			// and closes the hidden session (the next queued file then goes).
-			const fail = (msg) => {
-				if (done) return;
+			const end = () => {
 				done = true;
 				clearTimeout(quiet);
 				clearTimeout(promptTimer);
 				clearTimeout(allTimer);
-				uploads.delete(token);
+			};
+			// Bounded: no prompt within PROMPT_MS, or the whole past its time, fails
+			// and closes the session (the next queued upload then goes).
+			const fail = (msg) => {
+				if (done) return;
+				end();
 				try { session?.close(); } catch {}
 				reject(new Error(msg));
 			};
-			const promptTimer = setTimeout(() => { if (!sent) fail("no shell prompt in the upload session"); }, UPLOAD_PROMPT_MS);
-			const allTimer = setTimeout(() => fail("timed out"), UPLOAD_BASE_MS + Math.ceil(file.size / UPLOAD_MIN_BYTES_PER_S) * 1000);
+			const promptTimer = setTimeout(() => { if (!sent) fail("no shell prompt in the hidden session"); }, UPLOAD_PROMPT_MS);
+			const allTimer = setTimeout(() => fail("timed out"), ms);
 			// The command goes once the login shell is waiting for input: its line editor
 			// discards input typed before it starts. That is a prompt ending in "# " or
 			// "$ ", or, for any other prompt, output that has gone quiet.
@@ -504,7 +606,7 @@ export async function createHost(player) {
 				if (sent || done || !session) return;
 				sent = true;
 				clearTimeout(promptTimer);
-				session.write(new TextEncoder().encode(`exec /bin/sh -c 'fetch -q -o - http://10.0.2.2/upload/${token}/sh | /bin/sh'\n`));
+				session.write(encoder.encode(`${command}\n`));
 			};
 			const maybeSend = () => {
 				if (sent || !session || !out) return;
@@ -519,17 +621,10 @@ export async function createHost(player) {
 					out = (out + dec.decode(bytes, { stream: true })).slice(-8192);
 					maybeSend();
 				},
-				onExit: ({ status: st }) => {
+				onExit: ({ status }) => {
 					if (done) return;
-					done = true;
-					clearTimeout(quiet);
-					clearTimeout(promptTimer);
-					clearTimeout(allTimer);
-					uploads.delete(token);
-					const m = /FBSD-UPLOAD-OK ([^\r\n]*)\r?\n/.exec(out);
-					if (st === 0 && m) return resolve(m[1]);
-					const last = out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").trim().split(/\r?\n/).filter(Boolean).pop() ?? "";
-					reject(new Error(`exit status ${st}${last ? `: ${last}` : ""}`));
+					end();
+					resolve({ status, out });
 				},
 			}).then(
 				(s) => { session = s; if (done) { try { s.close(); } catch {} } else maybeSend(); },
@@ -577,7 +672,7 @@ export async function createHost(player) {
 	const save = () => {
 		if (!kernel) return;
 		// What the guest has written already, in case there is time for no more.
-		data.disks?.[0]?.flush().catch(() => {});
+		if (data.disks?.[0]) Promise.resolve(data.disks[0].flush()).catch(() => {});
 		sync.run().then((r) => { if (!r.ok && r.reason !== "no-disk") console.log("[freebsd-candidate] sync:", r.reason); });
 	};
 	document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") save(); });
@@ -611,6 +706,14 @@ export async function createHost(player) {
 				void retrySave();
 			} else if (name === "freebsd.disk.import") {
 				importDisk();
+			} else if (name === "freebsd.disk.reset") {
+				resetDisk().catch((e) => status(`reset failed: ${e.message}`));
+			} else if (name === "freebsd.boot.retry") {
+				if (size) (booting ??= boot(size)).catch((e) => status(`failed: ${e.message}`));
+			} else if (name === "freebsd.shutdown") {
+				shutdown().catch((e) => status(`shutdown failed: ${e.message}`));
+			} else if (name === "freebsd.restart") {
+				if (!kernel && released) released.then(() => { if (!kept) location.reload(); });
 			} else if (name === "freebsd.upload") {
 				pickUploads();
 			}

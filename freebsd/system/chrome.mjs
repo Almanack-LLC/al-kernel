@@ -7,7 +7,7 @@
 
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream, readFileSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
@@ -56,11 +56,16 @@ const FBSD = {
 	"/js/fbsd/probe.mjs": path.join(HERE, "probe.mjs"),
 };
 
-/** Serve `wasm` and `images` (URL: file). run() opens a page in a Chrome of its own and waits for its report. */
-export async function serve({ wasm, images }) {
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".wasm": "application/wasm", ".css": "text/css; charset=utf-8", ".json": "application/json", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png" };
+
+/**
+ * Serve `wasm` and `images` (URL: file). run() opens a page in a Chrome of its own and waits for its report.
+ * `app` {dir, conf} is the packaged NSH page (serve.mjs) and its candidate-boot.json: it is then at /nsh/.
+ */
+export async function serve({ wasm, images, app, port = 0 }) {
 	const stats = { sent: 0, sentAtPrompt: null, requests: 0 };
 	let html = "", report = null;
-	const server = createServer(async (req, res) => {
+	const answer = async (req, res) => {
 		const url = path.posix.normalize(new URL(req.url, "http://127.0.0.1").pathname);
 		const reply = (type, body) => res.writeHead(200, { ...ISOLATED, "content-type": type }).end(body);
 		const script = (file) => reply("text/javascript; charset=utf-8", file.endsWith(".ts") ? stripTypeScriptTypes(readFileSync(file, "utf8"), { mode: "strip" }) : readFileSync(file));
@@ -70,6 +75,12 @@ export async function serve({ wasm, images }) {
 			reply("text/plain", "ok");
 			if (url === "/prompt") stats.sentAtPrompt = stats.sent;
 			else if (url === "/report") report?.resolve(JSON.parse(Buffer.concat(parts)));
+		} else if (app && url === "/") res.writeHead(302, { location: "/nsh/" }).end();
+		else if (app && url === "/candidate-boot.json") reply(MIME[".json"], JSON.stringify(app.conf));
+		else if (app && url.startsWith("/nsh/")) {
+			const file = path.join(app.dir, url === "/nsh/" ? "index.html" : url.slice(5));
+			if (!existsSync(file)) return res.writeHead(404).end();
+			reply(MIME[path.extname(file)] ?? "application/octet-stream", readFileSync(file));
 		} else if (url === "/") reply("text/html; charset=utf-8", html);
 		else if (url === "/kernel32.wasm") reply("application/wasm", wasm);
 		else if (FBSD[url]) script(FBSD[url]);
@@ -81,11 +92,16 @@ export async function serve({ wasm, images }) {
 			createReadStream(r.body.file, { start: r.body.start, end: r.body.end }).on("data", (c) => { stats.sent += c.length; }).on("error", () => res.destroy()).pipe(res);
 		} else if (/^\/js\/(core|web)\/[\w-]+\.ts$/.test(url)) script(path.join(JS, url.slice(4)));
 		else res.writeHead(404).end();
-	});
+	};
+	// A bad address or a missing file fails that request, not the server.
+	const server = createServer((req, res) => answer(req, res).catch((e) => {
+		if (res.headersSent) return res.destroy();
+		res.writeHead(e.code === "ERR_INVALID_URL" ? 400 : e.code === "ENOENT" || e.code === "EISDIR" ? 404 : 500).end();
+	}));
 	const relay = attachWispRelay(server);	// the page's way out, as the bundle's server has it
-	await new Promise((r) => server.listen(0, "127.0.0.1", r));
+	await new Promise((r) => server.listen(port, "127.0.0.1", r));
 	return {
-		stats,
+		stats, origin: `http://127.0.0.1:${server.address().port}`,
 		/** `kill`: end Chrome at once, as a crash does; else let it close its files first. */
 		async run(body, { profile, seconds = 600, kill = false }) {
 			html = page(body);

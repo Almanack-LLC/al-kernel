@@ -22,6 +22,7 @@ const wasm = readFileSync(o.kernel);
 const url = imageUrl(o.sha256);
 // The same bytes under another name: to the page, another image.
 const other = imageUrl(createHash("sha256").update(o.sha256).digest("hex"));
+const normal = imageUrl(createHash("sha256").update("normal").digest("hex"));
 const third = imageUrl(createHash("sha256").update(other).digest("hex"));
 
 const CLEAN = ["clean", FSCK[0], FSCK[1].source];
@@ -50,10 +51,19 @@ const steps = [
 	{ name: "the first image again, at another address", image: moved, tests: [
 		CLEAN, RW, SAVED,
 		["not-the-other", "cat /root/killed; ls /root/other 2>&1; true", "^three\\nls: /root/other: No such file or directory\\n$"]] },
+	// The normal start, on its own disk: /etc/rc repairs it and nobody has to type anything.
+	{ name: "normal start, kill while writing", image: normal, normal: true, kill: "writing", sync: true, tests: [
+		["write", "echo mine > kept && cp -Rp /usr/share/man/man1 man1", "^$"],
+		["start", "{ (while :; do cp -R /usr/share/man/man3 busy; rm -r busy; done) >/dev/null 2>&1 & }", null]] },
+	{ name: "after that kill; halt with two tabs open", image: normal, normal: true, tabs: true, tests: [
+		["mounted", "mount", "^/dev/wd0 on / \\(ufs, (?!.*read-only)"],
+		["whole", "cat kept && diff -r /usr/share/man/man1 man1 && rm -rf busy && echo more >> kept", "^mine\\n$"]] },
+	{ name: "after that halt", image: normal, normal: true, again: true, tests: [
+		["whole", "cat kept && diff -r /usr/share/man/man1 man1", "^mine\\nmore\\n$"]] },
 ];
 
 await checkImage(o.image, o.sha256);
-const server = await serve({ wasm, images: { [url]: o.image, [moved]: o.image, [other]: o.image, [third]: o.image } });
+const server = await serve({ wasm, images: { [url]: o.image, [moved]: o.image, [other]: o.image, [normal]: o.image, [third]: o.image } });
 const profile = mkdtempSync(path.join(os.tmpdir(), "fbsd-system-persist-"));
 const reports = [];
 
@@ -89,19 +99,28 @@ for (const s of steps) {
 	const step = ${JSON.stringify(s)};
 	const module = await WebAssembly.compileStreaming(fetch("/kernel32.wasm"));
 	const errors = [];
-	const opened = await openRootDisk(step.image, { onError: (e) => errors.push(String(e)) });
+	const opened = await openRootDisk(step.image, { onPersistState: (e) => errors.push(String(e)) });
 	if (opened.locked) throw new Error("the disk is locked");
 	const { disk } = opened;
 	const before = disk.overlayBlocks;
 	const second = step.second ? !!(await openRootDisk(step.image)).locked : undefined;
 	const tests = step.tests.map(([n, c, re]) => [n, c, re && new RegExp(re, "m"), 300]);
-	const leave = step.kill === "writing" ? async () => {
+	const live = async ({ tty }) => {
+		await tty.ready();
+		const shown = new Set();
+		for (const cols of [100, 120]) await tty.open({ cols, rows: 30, onData: () => { shown.add(cols); } });
+		for (let i = 0; i < 100 && shown.size < 2; i++) await new Promise((r) => setTimeout(r, 100));
+		return { ok: shown.size === 2, out: "" };
+	};
+	if (step.tabs) tests.push(["two tabs open", live]);
+	const leave = step.kill === "writing" ? async (kernel, exited) => {
+		if (step.sync && !(await new FullSync(kernel, exited).run({ timeout: 10000 })).ok) return { ok: false, reason: "sync" };
 		const { saves } = disk.stats;
 		await new Promise((r) => setTimeout(r, 4000));
 		return { ok: disk.stats.saves > saves + 1 && disk.overlayBlocks > before + 100, saves: disk.stats.saves - saves };
 	} :
 		step.kill ? (kernel, exited) => new FullSync(kernel, exited).run({ timeout: 10000 }) : undefined;
-	const r = await probe(host, { module, disk, tests, leave, o: { single: true, memory: "256", skip: "", run: [] } });
+	const r = await probe(host, { module, disk, tests, leave, o: { single: !step.normal, again: step.again, memory: "256", skip: "", run: [] } });
 	if (!step.kill) await opened.close();
 	const dbs = (await indexedDB.databases()).map((d) => d.name).sort();
 	return { step: step.name, blocks_before: before, blocks_after: disk.overlayBlocks, second_refused: second, disk: disk.stats, http: disk.base.stats, databases: dbs, errors, ...r };`,

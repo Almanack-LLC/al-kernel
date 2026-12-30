@@ -37,14 +37,17 @@ async function cdp(url) {
 	};
 }
 
-/** `init` is a script each page runs before its own; `serve(server)` may add routes. */
-export async function openChrome({ bundle, profile, init = null, serve = null }) {
+/** `init` is a script each page runs before its own; `serve(server)` may add routes. With `origin` that server's page is used, not a bundle's. */
+export async function openChrome({ bundle, origin, profile, init = null, serve = null }) {
 	const chrome = process.env.CHROME_BIN || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-	const { createBundleServer } = await import(pathToFileURL(path.join(bundle, "bin/serve_browser.mjs")).href);
-	const { server } = createBundleServer({ bundleRoot: bundle });
-	serve?.(server);
-	await new Promise((r) => (server.listening ? r() : server.listen(0, "127.0.0.1", r)));
-	const origin = `http://127.0.0.1:${server.address().port}`;
+	let server = null;
+	if (!origin) {
+		const { createBundleServer } = await import(pathToFileURL(path.join(bundle, "bin/serve_browser.mjs")).href);
+		({ server } = createBundleServer({ bundleRoot: bundle }));
+		serve?.(server);
+		await new Promise((r) => (server.listening ? r() : server.listen(0, "127.0.0.1", r)));
+		origin = `http://127.0.0.1:${server.address().port}`;
+	}
 	const c = { child: null, origin };
 	let top = null, host = null;
 
@@ -72,11 +75,14 @@ export async function openChrome({ bundle, profile, init = null, serve = null })
 	};
 	c.end = async () => {
 		await c.kill().catch(() => {});
-		server.closeAllConnections?.();
-		server.close();
+		server?.closeAllConnections?.();
+		server?.close();
 	};
 
-	c.open = async (query = "") => {
+	/** The DevTools of the whole browser. */
+	c.browser = (method, params) => top.send(method, params);
+	/** `ready(page)` waits for the page instead of the single-user shell's prompt. */
+	c.open = async (query = "", ready = null) => {
 		const { targetId } = await top.send("Target.createTarget", { url: "about:blank" });
 		const page = await cdp(`ws://${host}/devtools/page/${targetId}`);
 		await page.send("Page.enable");
@@ -88,8 +94,8 @@ export async function openChrome({ bundle, profile, init = null, serve = null })
 			if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
 			return r.result?.value;
 		};
-		/** The console's lines on the screen, top to bottom. */
-		p.text = () => p.ev(`(() => { const i = document.querySelector('input[aria-label="FreeBSD console"]'), rows = i?.parentElement?.parentElement?.children[0];
+		/** A terminal's lines on the screen, top to bottom. */
+		p.text = (label = "FreeBSD console") => p.ev(`(() => { const i = document.querySelector('input[aria-label="${label}"]'), rows = i?.parentElement?.parentElement?.children[0];
 			return rows ? [...rows.children].map((c) => [c.getBoundingClientRect().top, c.textContent]).sort((x, y) => x[0] - y[0]).map((r) => r[1]).join("\\n").replace(/\\s+$/, "") : ""; })()`);
 		p.until = async (re, ms = 60000) => {
 			for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) { const m = (await p.text()).match(re); if (m) return m; }
@@ -131,6 +137,7 @@ export async function openChrome({ bundle, profile, init = null, serve = null })
 			await p.close();
 		};
 		await page.send("Page.navigate", { url: `${origin}/nsh/${query}` });
+		if (ready) { await ready(p); return p; }
 		await p.until(/Enter full pathname of shell or RETURN/);
 		await p.enter("");
 		await p.until(/\n# ?(?:\n\[\s*\d+\.\d+\] [^\n]*)*$/);

@@ -7,6 +7,9 @@
 // The bar also says whether /data is kept in this browser (freebsd.disk),
 // and, once the system has halted (/data unmounted clean), Export (download
 // the disk) and Import (replace it with a downloaded image and restart).
+// When the guest is the complete system (its events say system: true), the same
+// place speaks of the whole system, with Shut down while it runs, and Start
+// again and Reset (a second press does it) after it has halted.
 // Send files… (once the daemon is there, as unkernel's page has it) picks
 // host files for the guest's ~/Downloads; files dropped on the page go there
 // too (the host's drop handler). The status line says where each went.
@@ -31,7 +34,12 @@ function App() {
 	const active = signal(0);
 	const disk = signal("off");
 	const diskError = signal("");
+	const system = signal(false);
+	const running = signal(false);
 	const exited = signal(false);
+	const sure = signal(false);	// Reset was pressed once
+	const what = () => (system() ? "this system" : "/data");
+	const label = (verb: string) => `${verb} ${system() ? "system" : "/data"}`;
 
 	const select = (key: number) => {
 		active.set(key);
@@ -82,10 +90,13 @@ function App() {
 	host.on<{ code: number; reason: string }>("freebsd.exit", ({ code, reason }) => {
 		ready.set(false);
 		exited.set(true);
+		running.set(false);
 		status.set(`exited: ${reason} (code ${code})`);
 	});
 	host.on<{ ready: boolean }>("freebsd.tabs", ({ ready: r }) => ready.set(r));
-	host.on<{ state: string; error?: string }>("freebsd.disk", ({ state, error }) => {
+	host.on<{ state: string; error?: string; system?: boolean }>("freebsd.disk", ({ state, error, system: whole }) => {
+		system.set(!!whole);
+		if (state === "on" && !exited()) running.set(true);
 		disk.set(state);
 		diskError.set(error ?? "");
 	});
@@ -93,6 +104,17 @@ function App() {
 	host.on<{ key: number }>("freebsd.tab.exit", ({ key }) => {
 		if (idOf.has(key)) drop(key);
 	});
+
+	const Reset = () => (
+		<Text
+			role="button"
+			accessibilityLabel="Reset system"
+			onPress={() => (sure() ? host.post("freebsd.disk.reset", {}) : sure.set(true))}
+			class={sure() ? "px-1 text-xs text-destructive" : "px-1 text-xs text-foreground"}
+		>
+			{sure() ? "Press again to delete all changes" : "Reset"}
+		</Text>
+	);
 
 	return (
 		<View class="flex-1 bg-background">
@@ -134,42 +156,63 @@ function App() {
 				>
 					Send files…
 				</Text>
+				{system() && running() ? (
+					<Text role="button" accessibilityLabel="Shut down" onPress={() => host.post("freebsd.shutdown", {})} class="px-2 text-xs text-foreground">
+						Shut down
+					</Text>
+				) : null}
+				{system() && exited() && disk() !== "unsaved" ? (
+					<Text role="button" accessibilityLabel="Start again" onPress={() => host.post("freebsd.restart", {})} class="px-2 text-xs text-foreground">
+						Start again
+					</Text>
+				) : null}
 				{disk() === "on" ? (
 					<View class="ml-auto flex-row items-center gap-2">
 						<Text accessibilityLabel="Data disk" class="text-xs text-muted-foreground">
-							/data is kept in this browser
+							{what()} is kept in this browser
 						</Text>
 						{exited() ? (
 							<View class="flex-row items-center gap-2">
-								<Text role="button" accessibilityLabel="Export /data" onPress={() => host.post("freebsd.disk.export", {})} class="px-1 text-xs text-foreground">
+								<Text role="button" accessibilityLabel={label("Export")} onPress={() => host.post("freebsd.disk.export", {})} class="px-1 text-xs text-foreground">
 									Export
 								</Text>
-								<Text role="button" accessibilityLabel="Import /data" onPress={() => host.post("freebsd.disk.import", {})} class="px-1 text-xs text-foreground">
+								<Text role="button" accessibilityLabel={label("Import")} onPress={() => host.post("freebsd.disk.import", {})} class="px-1 text-xs text-foreground">
 									Import…
 								</Text>
+								{system() ? <Reset /> : null}
 							</View>
 						) : null}
 					</View>
 				) : disk() === "failing" ? (
 					<Text accessibilityLabel="Data disk" class="ml-auto text-xs text-destructive">
-						/data is not being saved (retrying): {diskError()}
+						{what()} is not being saved (retrying): {diskError()}
 					</Text>
 				) : disk() === "unsaved" ? (
 					<View class="ml-auto flex-row items-center gap-2">
 						<Text accessibilityLabel="Data disk" class="text-xs text-destructive">
-							/data: the last writes are not saved and only this page has them: {diskError()}
+							{what()}: the last writes are not saved and only this page has them: {diskError()}
 						</Text>
-						<Text role="button" accessibilityLabel="Save /data again" onPress={() => host.post("freebsd.disk.retry", {})} class="px-1 text-xs text-foreground">
+						<Text role="button" accessibilityLabel={`Save ${system() ? "system" : "/data"} again`} onPress={() => host.post("freebsd.disk.retry", {})} class="px-1 text-xs text-foreground">
 							Save again
 						</Text>
-						<Text role="button" accessibilityLabel="Export /data" onPress={() => host.post("freebsd.disk.export", {})} class="px-1 text-xs text-foreground">
+						<Text role="button" accessibilityLabel={label("Export")} onPress={() => host.post("freebsd.disk.export", {})} class="px-1 text-xs text-foreground">
 							Export with them
 						</Text>
+						{system() ? <Reset /> : null}
 					</View>
 				) : disk() === "unseeded" ? (
 					<Text accessibilityLabel="Data disk" class="ml-auto text-xs text-destructive">
 						no /data, nothing is saved: {diskError()}
 					</Text>
+				) : disk() === "locked" && system() ? (
+					<View class="ml-auto flex-row items-center gap-2">
+						<Text accessibilityLabel="Data disk" class="text-xs text-destructive">
+							this system is open in another tab
+						</Text>
+						<Text role="button" accessibilityLabel="Try again" onPress={() => host.post("freebsd.boot.retry", {})} class="px-1 text-xs text-foreground">
+							Try again
+						</Text>
+					</View>
 				) : disk() === "locked" ? (
 					<Text accessibilityLabel="Data disk" class="ml-auto text-xs text-destructive">
 						/data is open in another tab: not saved here
