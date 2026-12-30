@@ -1,0 +1,31 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Almanack LLC
+//
+// Run probe.mjs in Node. The disk is a file that the guest writes in place:
+// give it a copy of the image. Development only.
+//
+//   probe_node.mjs --kernel kernel32.wasm --disk COPY --out report.json
+//                  [--memory MiB] [--only NAME,...] [--skip NAME,...]
+//                  [--again] [--run COMMAND]... [--verbose]
+
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { parseArgs } from "node:util";
+
+import { Kernel } from "../../js/core/kernel.ts";
+import { FileDisk } from "../../js/node/disk.ts";
+import { OPTIONS, probe, summary } from "./probe.mjs";
+
+const { values: o } = parseArgs({ options: { ...OPTIONS, kernel: { type: "string" }, disk: { type: "string" }, out: { type: "string" } } });
+const wasm = readFileSync(o.kernel);
+const disk = new FileDisk(o.disk);
+const r = await probe(Kernel, {
+	module: new WebAssembly.Module(wasm), disk, o,
+	onText: (s) => { if (o.verbose) process.stdout.write(s); },
+	onLog: (m) => { if (o.verbose) process.stderr.write(`${m}\n`); },
+});
+disk.close();
+writeFileSync(o.out, JSON.stringify({ node: process.version, kernel_sha256: createHash("sha256").update(wasm).digest("hex"), disk: o.disk, ...r }, null, 2) + "\n");
+console.log(summary(r));
+process.exit(r.ok ? 0 : 1);

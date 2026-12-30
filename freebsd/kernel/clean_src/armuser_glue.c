@@ -218,15 +218,19 @@ static struct wasm_tlb_range wasm_tlb_ranges[WASM_TLB_QUEUE_MAX];
  * overhead, so 4096-byte armuser page-table nodes stay in UMA malloc-4096
  * instead of rounding up to 2-page contiguous kmem_malloc(8192) allocations.
  *
- * Active multi-page blocks are tracked in a packed 512-entry array scanned
- * linearly on free only when ((uintptr_t)p & PAGE_MASK) == sizeof(*h). Freed
+ * Active multi-page blocks are tracked in a packed array scanned linearly on
+ * free only when ((uintptr_t)p & PAGE_MASK) == sizeof(*h). A large program
+ * fills it with decoded code; the full unmap that then evicts the code needs
+ * a few blocks itself (the new page map), so the last WASM_ARMU_LIVE_RESERVE
+ * entries are for wasm_armuser_unmap_all_locked() alone. Freed
  * multi-page slabs are recycled in a bounded cache (up to WASM_ARMU_CACHE_MAX)
  * to avoid fragmenting FreeBSD's contiguous buddy allocator, and drained on
  * vm_lowmem or armuser OOM so other kernel consumers can reclaim them.
  */
 #define	WASM_ARMU_HDR_MAGIC	0x41524d5548445231ULL
 #define	WASM_ARMU_CACHE_MAX	256
-#define	WASM_ARMU_LIVE_MAX	512
+#define	WASM_ARMU_LIVE_MAX	1024
+#define	WASM_ARMU_LIVE_RESERVE	16
 
 struct wasm_armu_hdr {
 	uint64_t	magic;
@@ -235,6 +239,7 @@ struct wasm_armu_hdr {
 _Static_assert(sizeof(struct wasm_armu_hdr) == 16, "16-byte calloc alignment");
 
 static bool wasm_armuser_running;
+static bool wasm_armuser_unmapping_all;	/* under wasm_armuser_sx */
 static size_t wasm_armuser_nomem_need;
 static struct wasm_armu_hdr *wasm_armu_cache[WASM_ARMU_CACHE_MAX];
 static u_int wasm_armu_cache_count;
@@ -245,10 +250,13 @@ static bool
 wasm_armu_live_insert(struct wasm_armu_hdr *h)
 {
 	register_t s;
+	u_int max = WASM_ARMU_LIVE_MAX;
 	bool ok = false;
 
+	if (!wasm_armuser_unmapping_all)
+		max -= WASM_ARMU_LIVE_RESERVE;
 	s = intr_disable();
-	if (wasm_armu_live_count < WASM_ARMU_LIVE_MAX) {
+	if (wasm_armu_live_count < max) {
 		wasm_armu_live[wasm_armu_live_count++] = h;
 		if (wasm_armu_live_count > wasm_armuser_live_highwater)
 			wasm_armuser_live_highwater = wasm_armu_live_count;
@@ -463,11 +471,13 @@ wasm_armuser_unmap_all_locked(void)
 
 	if (wasm_armuser_engine == NULL)
 		return;
+	wasm_armuser_unmapping_all = true;
 	rc = armu_mem_unmap(wasm_armuser_engine, 0, VM_MAXUSER_ADDRESS);
 	if (rc == ARMU_ERR_NOMEM) {
 		wasm_armu_cache_drain();
 		rc = armu_mem_unmap(wasm_armuser_engine, 0, VM_MAXUSER_ADDRESS);
 	}
+	wasm_armuser_unmapping_all = false;
 	if (rc != ARMU_OK)
 		panic("armuser: full unmap failed: %d (%s)",
 		    rc, armu_strerror(rc));

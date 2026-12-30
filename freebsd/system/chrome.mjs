@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Almanack LLC
+//
+// The development server and headless Chrome of the system disk's browser
+// tests. The image is served by ranges as unkernel serves a distro image
+// (web/server/range.ts). Not the bundle's server.
+
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { createReadStream, readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { stripTypeScriptTypes } from "node:module";
+import path from "node:path";
+
+import { distroReply } from "../../web/server/range.ts";
+
+const HERE = import.meta.dirname, JS = path.resolve(HERE, "../../js");
+const CHROME = process.env.CHROME_BIN || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const ISOLATED = { "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp", "cache-control": "no-cache" };
+
+/** Fail unless `file` has this SHA-256. */
+export async function checkImage(file, sha256) {
+	const hash = createHash("sha256");
+	for await (const c of createReadStream(file, { highWaterMark: 1 << 20 })) hash.update(c);
+	const got = hash.digest("hex");
+	if (got !== sha256) throw new Error(`${file} is ${got}, not ${sha256}`);
+}
+
+/** The URL of an image with this SHA-256 (openRootDisk() reads the hash from it). */
+export const imageUrl = (sha256) => `/system/fbsd-${sha256.slice(0, 16)}.ufs`;
+
+/** A page that runs `body` (a module's text) and posts what it returns, or { error }, to /report. */
+const page = (body) => `<!doctype html><meta charset="utf-8"><title>FreeBSD system disk</title>
+<script type="module">
+import { Kernel } from "/js/core/kernel.ts";
+import { FullSync } from "/js/fbsd/full-sync.mjs";
+import { openRootDisk } from "/js/fbsd/root-disk.mjs";
+import { probe } from "/js/fbsd/probe.mjs";
+const post = (path, body) => fetch(path, { method: "POST", body: JSON.stringify(body) });
+const run = async () => {
+${body}
+};
+run().catch((e) => ({ error: String(e?.stack ?? e) })).then((r) => post("/report", { user_agent: navigator.userAgent, ...r }));
+</script>`;
+
+const FBSD = {
+	"/js/fbsd/full-sync.mjs": path.join(HERE, "../kernel/fbsd_full_sync.mjs"),
+	"/js/fbsd/root-disk.mjs": path.join(HERE, "root_disk.mjs"),
+	"/js/fbsd/probe.mjs": path.join(HERE, "probe.mjs"),
+};
+
+/** Serve `wasm` and `images` (URL: file). run() opens a page in a Chrome of its own and waits for its report. */
+export async function serve({ wasm, images }) {
+	const stats = { sent: 0, sentAtPrompt: null, requests: 0 };
+	let html = "", report = null;
+	const server = createServer(async (req, res) => {
+		const url = path.posix.normalize(new URL(req.url, "http://127.0.0.1").pathname);
+		const reply = (type, body) => res.writeHead(200, { ...ISOLATED, "content-type": type }).end(body);
+		const script = (file) => reply("text/javascript; charset=utf-8", file.endsWith(".ts") ? stripTypeScriptTypes(readFileSync(file, "utf8"), { mode: "strip" }) : readFileSync(file));
+		if (req.method === "POST") {
+			const parts = [];
+			for await (const c of req) parts.push(c);
+			reply("text/plain", "ok");
+			if (url === "/prompt") stats.sentAtPrompt = stats.sent;
+			else if (url === "/report") report?.resolve(JSON.parse(Buffer.concat(parts)));
+		} else if (url === "/") reply("text/html; charset=utf-8", html);
+		else if (url === "/kernel32.wasm") reply("application/wasm", wasm);
+		else if (FBSD[url]) script(FBSD[url]);
+		else if (images[url]) {
+			const r = distroReply(images[url], path.posix.basename(url), req.method, (h) => req.headers[h]);
+			res.writeHead(r.status, r.headers);
+			if (typeof r.body !== "object") return res.end(r.body);
+			stats.requests++;
+			createReadStream(r.body.file, { start: r.body.start, end: r.body.end }).on("data", (c) => { stats.sent += c.length; }).on("error", () => res.destroy()).pipe(res);
+		} else if (/^\/js\/(core|web)\/[\w-]+\.ts$/.test(url)) script(path.join(JS, url.slice(4)));
+		else res.writeHead(404).end();
+	});
+	await new Promise((r) => server.listen(0, "127.0.0.1", r));
+	return {
+		stats,
+		/** `kill`: end Chrome at once, as a crash does; else let it close its files first. */
+		async run(body, { profile, seconds = 600, kill = false }) {
+			html = page(body);
+			const reported = new Promise((resolve, reject) => { report = { resolve, reject }; });
+			const chrome = spawn(CHROME, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", `--user-data-dir=${profile}`,
+				`http://127.0.0.1:${server.address().port}/`], { stdio: "ignore", detached: true });
+			const gone = new Promise((done) => chrome.once("exit", done));
+			chrome.once("error", report.reject);
+			chrome.once("exit", (code, signal) => report.reject(new Error(`Chrome ended early (${code ?? signal})`)));
+			const timer = setTimeout(() => report.reject(new Error(`no report in ${seconds} s`)), seconds * 1000);
+			const r = await reported.catch((e) => ({ error: String(e.message) }));
+			clearTimeout(timer);
+			if (chrome.exitCode === null && chrome.signalCode === null) {
+				const signal = (s) => { try { process.kill(-chrome.pid, s); } catch {} };
+				signal(kill ? "SIGKILL" : "SIGTERM");
+				const force = setTimeout(() => signal("SIGKILL"), 5000);
+				await gone;
+				clearTimeout(force);
+			}
+			return r;
+		},
+		close() {
+			server.close();
+			server.closeAllConnections();
+		},
+	};
+}
