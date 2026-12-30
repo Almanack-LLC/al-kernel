@@ -1,0 +1,22 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# The host's terminal tabs: login sessions of the image's user.
+
+# PROVIDE: fbsd_ttyd
+# REQUIRE: LOGIN NETWORKING
+# KEYWORD: shutdown
+
+. /etc/rc.subr
+
+name="fbsd_ttyd"
+rcvar="fbsd_ttyd_enable"
+pidfile="/var/run/fbsd_ttyd.pid"
+procname="/usr/local/sbin/fbsd-ttyd"
+command="/usr/sbin/daemon"
+command_args="-f -p $pidfile $procname -s /usr/local/libexec/fbsd-login"
+
+load_rc_config $name
+: ${fbsd_ttyd_enable:="NO"}
+run_rc_command "$1"

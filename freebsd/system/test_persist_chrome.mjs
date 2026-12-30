@@ -101,7 +101,7 @@ for (const s of steps) {
 		return { ok: disk.stats.saves > saves + 1 && disk.overlayBlocks > before + 100, saves: disk.stats.saves - saves };
 	} :
 		step.kill ? (kernel, exited) => new FullSync(kernel, exited).run({ timeout: 10000 }) : undefined;
-	const r = await probe(Kernel, { module, disk, tests, leave, o: { memory: "256", skip: "", run: [] } });
+	const r = await probe(host, { module, disk, tests, leave, o: { single: true, memory: "256", skip: "", run: [] } });
 	if (!step.kill) await opened.close();
 	const dbs = (await indexedDB.databases()).map((d) => d.name).sort();
 	return { step: step.name, blocks_before: before, blocks_after: disk.overlayBlocks, second_refused: second, disk: disk.stats, http: disk.base.stats, databases: dbs, errors, ...r };`,

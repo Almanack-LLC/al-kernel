@@ -33,9 +33,13 @@ export const imageUrl = (sha256) => `/system/fbsd-${sha256.slice(0, 16)}.ufs`;
 const page = (body) => `<!doctype html><meta charset="utf-8"><title>FreeBSD system disk</title>
 <script type="module">
 import { Kernel } from "/js/core/kernel.ts";
+import { fetchRoutes } from "/js/core/net-fetch.ts";
+import { NetStack } from "/js/core/net.ts";
 import { FullSync } from "/js/fbsd/full-sync.mjs";
 import { openRootDisk } from "/js/fbsd/root-disk.mjs";
+import { FbsdTtyHost } from "/js/fbsd/tty-host.mjs";
 import { probe } from "/js/fbsd/probe.mjs";
+const host = { Kernel, NetStack, fetchRoutes, FbsdTtyHost };
 const post = (path, body) => fetch(path, { method: "POST", body: JSON.stringify(body) });
 const run = async () => {
 ${body}
@@ -46,6 +50,7 @@ run().catch((e) => ({ error: String(e?.stack ?? e) })).then((r) => post("/report
 const FBSD = {
 	"/js/fbsd/full-sync.mjs": path.join(HERE, "../kernel/fbsd_full_sync.mjs"),
 	"/js/fbsd/root-disk.mjs": path.join(HERE, "root_disk.mjs"),
+	"/js/fbsd/tty-host.mjs": path.join(HERE, "../kernel/fbsd_tty_host.mjs"),
 	"/js/fbsd/probe.mjs": path.join(HERE, "probe.mjs"),
 };
 

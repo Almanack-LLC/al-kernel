@@ -28,7 +28,7 @@ const r = await server.run(`
 	const t0 = performance.now();
 	const module = await WebAssembly.compileStreaming(fetch("/kernel32.wasm"));
 	const { disk } = await openRootDisk("${url}", { persist: false });
-	const r = await probe(Kernel, { module, disk, o: ${JSON.stringify(o)}, onPrompt: () => post("/prompt", {}) });
+	const r = await probe(host, { module, disk, o: ${JSON.stringify(o)}, onPrompt: () => post("/prompt", {}) });
 	return { isolated: crossOriginIsolated, page_ms: Math.round(performance.now() - t0), http: disk.base.stats, ...r };`, { profile });
 server.close();
 rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

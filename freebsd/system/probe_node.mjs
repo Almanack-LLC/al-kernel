@@ -7,20 +7,23 @@
 //
 //   probe_node.mjs --kernel kernel32.wasm --disk COPY --out report.json
 //                  [--memory MiB] [--only NAME,...] [--skip NAME,...]
-//                  [--again] [--run COMMAND]... [--verbose]
+//                  [--single] [--again] [--run COMMAND]... [--verbose]
 
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
 import { Kernel } from "../../js/core/kernel.ts";
+import { fetchRoutes } from "../../js/core/net-fetch.ts";
+import { NetStack } from "../../js/core/net.ts";
 import { FileDisk } from "../../js/node/disk.ts";
+import { FbsdTtyHost } from "../kernel/fbsd_tty_host.mjs";
 import { OPTIONS, probe, summary } from "./probe.mjs";
 
 const { values: o } = parseArgs({ options: { ...OPTIONS, kernel: { type: "string" }, disk: { type: "string" }, out: { type: "string" } } });
 const wasm = readFileSync(o.kernel);
 const disk = new FileDisk(o.disk);
-const r = await probe(Kernel, {
+const r = await probe({ Kernel, NetStack, fetchRoutes, FbsdTtyHost }, {
 	module: new WebAssembly.Module(wasm), disk, o,
 	onText: (s) => { if (o.verbose) process.stdout.write(s); },
 	onLog: (m) => { if (o.verbose) process.stderr.write(`${m}\n`); },
