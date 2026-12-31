@@ -3,7 +3,8 @@
 // Copyright (C) 2026 Almanack LLC
 //
 // Run probe.mjs in Node. The disk is a file that the guest writes in place:
-// give it a copy of the image. Development only.
+// make it from the sparse image with kernel/tools/kwsparse.mjs decode.
+// Development only.
 //
 //   probe_node.mjs --kernel kernel32.wasm --disk COPY --out report.json
 //                  [--memory MiB] [--only NAME,...] [--skip NAME,...]

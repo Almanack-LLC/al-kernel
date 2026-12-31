@@ -27,8 +27,8 @@ export async function checkImage(file, sha256) {
 	if (got !== sha256) throw new Error(`${file} is ${got}, not ${sha256}`);
 }
 
-/** The URL of an image with this SHA-256 (openRootDisk() reads the hash from it). */
-export const imageUrl = (sha256) => `/system/fbsd-${sha256.slice(0, 16)}.ufs`;
+/** The URL of a sparse image with this SHA-256 (openRootDisk() reads the hash from it). */
+export const imageUrl = (sha256) => `/system/fbsd-${sha256.slice(0, 16)}.kwsparse`;
 
 /** A page that runs `body` (a module's text) and posts what it returns, or { error }, to /report. */
 const page = (body) => `<!doctype html><meta charset="utf-8"><title>FreeBSD system disk</title>
@@ -52,6 +52,7 @@ run().catch((e) => ({ error: String(e?.stack ?? e) })).then((r) => post("/report
 const FBSD = {
 	"/js/fbsd/full-sync.mjs": path.join(HERE, "../kernel/fbsd_full_sync.mjs"),
 	"/js/fbsd/root-disk.mjs": path.join(HERE, "root_disk.mjs"),
+	"/js/fbsd/sparse-base.mjs": path.join(HERE, "sparse_base.mjs"),
 	"/js/fbsd/tty-host.mjs": path.join(HERE, "../kernel/fbsd_tty_host.mjs"),
 	"/js/fbsd/probe.mjs": path.join(HERE, "probe.mjs"),
 };
@@ -85,7 +86,8 @@ export async function serve({ wasm, images, app, port = 0 }) {
 		else if (url === "/kernel32.wasm") reply("application/wasm", wasm);
 		else if (FBSD[url]) script(FBSD[url]);
 		else if (images[url]) {
-			const r = distroReply(images[url], path.posix.basename(url), req.method, (h) => req.headers[h]);
+			// It answers for the suffixes of whole images only.
+			const r = distroReply(images[url], path.posix.basename(url, ".kwsparse") + ".ufs", req.method, (h) => req.headers[h]);
 			res.writeHead(r.status, r.headers);
 			if (typeof r.body !== "object") return res.end(r.body);
 			stats.requests++;

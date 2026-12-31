@@ -7,7 +7,7 @@
 //
 //   serve.mjs --kernel kernel32.wasm --image IMAGE --sha256 HEX --app DIR [--port 8732]
 //
-// SHA256 is the image's (mkimage.py prints it). DIR is the
+// IMAGE is the sparse one and SHA256 its hash (build.sh prints it). DIR is the
 // packaged app (release.sh's app step: nsh package of nsh/ and kernel/nsh_host.js).
 
 import { createHash } from "node:crypto";

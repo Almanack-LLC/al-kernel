@@ -172,6 +172,9 @@ image() {
   "$PY" -I "$HERE/mkimage.py" --tree "$DEST" --time "$(git -C "$SRC" log -1 --format=%ct)" --makefs "$MAKEFS" --work "$W/image" \
     --out "$W/system.img" --layer "$HERE/layer" --tools "$OBJTOP/tmp/legacy/bin" --ttyd "$OBJTOP/usr.sbin/fbsd-ttyd/fbsd-ttyd" \
     --leave-out "$HERE/leave-out.tsv" --scratch "$(scratch)"
+  # As it is shipped: without the blocks that are all zeros.
+  node "$HERE/../../kernel/tools/kwsparse.mjs" encode "$W/system.img" -o "$W/system.kwsparse"
+  shasum -a 256 "$W/system.kwsparse"
 }
 
 inventory() {

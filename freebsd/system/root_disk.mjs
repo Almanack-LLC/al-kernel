@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Almanack LLC
 //
-// The system disk in a browser: the image over HTTP by ranges, never written,
+// The system disk in a browser: the sparse image by HTTP ranges, never written,
 // and the blocks the guest changes in IndexedDB (unkernel's CowDisk and
 // IdbStore). Changes belong to one image: the store is named after it and is
 // never cleared here, so another image starts without them and leaves them.
 
 import { CowDisk, HttpBase } from "../core/block.ts";
 import { IdbStore } from "../web/disk.ts";
+import { openSparseBase } from "./sparse-base.mjs";
 
 const BLOCK = 4096, RETRY_MS = 5000;
 
@@ -41,7 +42,7 @@ function takeLock(name) {
 
 /**
  * Open the image at `url`, whose file name is fbsd-<16 hex digits of its
- * SHA-256>.ufs. Without `persist` the changes stay in memory. Resolves the
+ * SHA-256>.kwsparse. Without `persist` the changes stay in memory. Resolves the
  * disk and close(), for after the guest has stopped: it saves and lets another
  * tab have the disk. When it cannot save it rejects, and the disk stays open and
  * this tab's, for another close(). { locked: true } when a tab has the disk now.
@@ -49,10 +50,11 @@ function takeLock(name) {
  * with null when they work again; meanwhile a save is tried every few seconds.
  */
 export async function openRootDisk(url, { persist = true, onPersistState, log } = {}) {
-	const hash = /\/fbsd-([0-9a-f]{16})\.ufs$/.exec(url)?.[1];
+	const hash = /\/fbsd-([0-9a-f]{16})\.kwsparse$/.exec(url)?.[1];
 	if (!hash) throw new Error(`${url} is not named after its content`);
 	const openBase = async () => {
-		const base = await HttpBase.open(url, { strict: true, ignoreValidator: true, cacheTurns: true, log });
+		const file = await HttpBase.open(url, { strict: true, ignoreValidator: true, cacheTurns: true, log });
+		const base = await openSparseBase(file);
 		// Not the URL or the server's validator: they change when the same image is deployed again.
 		base.identity = `${hash} ${base.size}`;
 		return base;

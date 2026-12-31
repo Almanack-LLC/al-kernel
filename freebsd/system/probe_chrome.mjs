@@ -8,7 +8,7 @@
 //   probe_chrome.mjs --kernel kernel32.wasm --image IMAGE --sha256 HEX
 //                    --out report.json [probe_node.mjs's other options]
 //
-// SHA256 is the image's (mkimage.py prints it); it names the URL.
+// IMAGE is the sparse one and SHA256 its hash (build.sh prints it); it names the URL.
 // With --pkg the page keeps the changes and is started twice: the package is
 // installed and run, then run again and removed.
 

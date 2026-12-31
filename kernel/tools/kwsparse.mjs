@@ -48,7 +48,7 @@ export function encodeImage(path, { gzip = true } = {}) {
 	return { bytes: gzip ? gzipSync(raw, { level: 9 }) : raw, size, blocks: indices.length, raw: raw.length };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (import.meta.main) {
 	const args = process.argv.slice(2);
 	const i = args.indexOf("-o");
 	const out = i >= 0 ? args.splice(i, 2)[1] : undefined;
