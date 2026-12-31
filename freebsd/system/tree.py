@@ -30,7 +30,7 @@ def files(top):
 
 
 def blob(path):
-    """The mode and hash git has for a file of these bytes, or None."""
+    """The mode and hash git has for a file of these bytes."""
     st = os.lstat(path)
     if stat.S_ISLNK(st.st_mode):
         mode, data = "120000", os.fsencode(os.readlink(path))
@@ -39,7 +39,7 @@ def blob(path):
         with open(path, "rb") as f:
             data = f.read()
     else:
-        return None
+        return "neither file nor link", ""
     return mode, hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
 
 

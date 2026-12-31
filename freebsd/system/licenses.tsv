@@ -166,3 +166,4 @@ generated	lib/libpcap/*	BSD-3-Clause	contrib/libpcap/LICENSE	made from contrib/l
 component	share/colldef/nn_NO.ISO8859-1.src	Unicode-3.0	tools/tools/locale/Makefile,@/freebsd/root/locale/cldr-48.2-LICENSE	CLDR data like its neighbours; the word is the name of the copyright sign
 component	share/colldef/nn_NO.ISO8859-15.src	Unicode-3.0	tools/tools/locale/Makefile,@/freebsd/root/locale/cldr-48.2-LICENSE	CLDR data like its neighbours; the word is the name of the copyright sign
 component	contrib/pf/pflogd/pidfile.h	BSD-2-Clause	COPYRIGHT	one declaration under FreeBSD's own tag
+freebsd-default	tools/tools/locale/Makefile	BSD-2-Clause	COPYRIGHT	no notice; it says which CLDR release the locales are from

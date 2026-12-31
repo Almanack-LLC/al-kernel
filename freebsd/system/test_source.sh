@@ -37,6 +37,9 @@ try "other line ends" refuse 'echo "*.c text eol=lf" > .git/info/attributes; pri
 try "another mode" refuse 'git config core.fileMode false; chmod +x lib/a.c'
 try "a link in its place" refuse 'mv lib/a.c .git/a.c; ln -s ../.git/a.c lib/a.c'
 try "a repository inside" refuse 'git init -q lib/more; echo x > lib/more/a.c'
+try "a FIFO more" refuse 'mkfifo lib/b.h'
+try "a FIFO in its place" refuse 'rm lib/a.c; mkfifo lib/a.c'
+try "a socket more" refuse '"$PY" -c "import socket; socket.socket(socket.AF_UNIX).bind(\"lib/s\")"'
 try "a new file" refuse 'echo x > lib/b.c'
 try "a new file git ignores" refuse 'echo x > lib/b.o'
 [ "$failed" = 0 ] && echo PASS

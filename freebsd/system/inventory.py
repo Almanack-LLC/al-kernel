@@ -173,8 +173,9 @@ class Licenser(closure.Licenser):
                 license_, basis = "UNREVIEWED", f"{basis}, but the file says: {text[max(0, m.start() - 60):m.end() + 60].decode(errors='replace')}"
         if basis.startswith("rule:generated:"):	# with a license of its own a rule does not hide that of a source it names
             named = next(r["evidence"] for r in self.rules if f"rule:{r['type']}:{r['glob']}" == basis)
-            if any("GPL" in self.of("src", e, os.path.join(self.src, e), depth + 1)[0] for e in named if not os.path.isabs(e)):
-                return f"{license_} AND GPL-family(no SPDX)", basis
+            for e in named:
+                if not os.path.isabs(e) and ((its := self.of("src", e, os.path.join(self.src, e), depth + 1)[0]) == "UNREVIEWED" or closure.gate(its, self.allow)):
+                    return "UNREVIEWED", f"{basis}, but {e} is {its}"
         if row := next((d for d in self.dual if fnmatch.fnmatch(rel, d["glob"]) and self.offered(d, license_, text)), None):
             self.evidence[row["evidence"]] = sha(os.path.join(self.src, row["evidence"]))
             return row["license"], f"dual:{row['glob']}"

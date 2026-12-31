@@ -247,7 +247,8 @@ CASES = [
     ("a changed source under a good license", lambda w: change(w, BSD), None, []),
     ("a changed source under the GPL", lambda w: change(w, GPL), None, [["change", "lib/new.c"]]),
     ("a changed source that is not in the tree", lambda w: change(w, BSD), lambda w: write(os.path.join(w.src, "lib/new.c"), BSD + "int other;\n"), [["change", "lib/new.c"]]),
-    ("a GPL source of a generated file", lambda w: w.sources.update({"lib/gen.src": GPL}), None, [["file", "share/gen.txt"]]),
+    *((f"a source of a generated file under {what}", (lambda text: lambda w: w.sources.update({"lib/gen.src": text}))(text), None, [["file", "share/gen.txt"]]) for what, text in (
+        ("the GPL", GPL), ("a license not allowed", "/* SPDX-License-Identifier: CC-BY-SA-3.0 */\n"), ("no license", "/* Copyright 1989 AT&T. All rights reserved. Confidential and proprietary. */\n"))),
     ("a GPL data file", lambda w: w.sources.update({"share/page": GPL}), None, [["file", "share/page"]]),
     ("a file of unknown origin", lambda w: w.extra.update({"usr/lib/data": b"where from\n"}), None, [["file", "usr/lib/data"]]),
     ("a program from elsewhere", lambda w: w.extra.update({"bin/foreign": b"\x7fELF\2\1\1" + bytes(64)}), None, [["file", "bin/foreign"]]),
