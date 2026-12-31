@@ -53,8 +53,8 @@
 # which is what the file is made from; only the index of manual pages does not.
 #
 # In DIR: files.tsv (each file of the image), sources.tsv (each source),
-# problems.tsv, evidence.tsv, summary.json (with the hashes of the image and
-# the manifest). Run it with python3 -I on a clean build's object tree.
+# problems.tsv, evidence.tsv, COPYRIGHT (FreeBSD's), summary.json (with the hashes
+# of these, the image and the manifest). Run it with python3 -I on a clean build's object tree.
 
 import argparse
 import collections
@@ -64,6 +64,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -611,11 +612,12 @@ def main():
     texts = notice_texts.Texts(v, words, a.templates, a.template_pins)
     if not v.problems:	# or what is refused would be told twice
         texts.collect()
+    os.makedirs(a.out, exist_ok=True)
+    texts.licenses(os.path.join(a.out, "license-texts.json"))
     for path, what in ufs.compare(a.image, a.manifest):
         v.problem("image", path, what)
     if (held := sparse_sha(a.sparse)) != sha(a.image):
         v.problem("sparse", os.path.basename(a.sparse), f"holds another disk than the image: {held}")
-    os.makedirs(a.out, exist_ok=True)
 
     def table(name, head, rows):
         with open(os.path.join(a.out, name), "w", encoding="utf-8") as f:
@@ -625,6 +627,7 @@ def main():
     table("sources.tsv", ("path", "kind", "license", "basis", "sha256"), {(s[4], *s[:4]) for s in v.sources.values()})
     table("problems.tsv", ("kind", "path", "problem"), set(v.problems))
     table("evidence.tsv", ("path", "sha256"), ((e.replace(REPO, "@", 1) if e.startswith(REPO) else e, h) for e, h in v.lic.evidence.items()))
+    shutil.copyfile(os.path.join(a.src, "COPYRIGHT"), os.path.join(a.out, "COPYRIGHT"))
     count = lambda xs: dict(collections.Counter(xs).most_common())
     summary = {
         "image_sha256": sha(a.image), "sparse_sha256": sha(a.sparse), "notices": texts.write(os.path.join(a.out, "system-notices.txt")), "manifest_sha256": sha(a.manifest), "seal_sha256": [sha(s) for s in a.seal], "changes": changes,
@@ -632,6 +635,7 @@ def main():
         "sources": count(s[0] for s in v.sources.values()), "source_licenses": count(s[1] for s in v.sources.values()),
         "objects": dict(v.by_depend), "archives": len(v.archives), "links": sum(1 for f in v.files if f[1] == "built"),
         "problems": count(p[0] for p in set(v.problems)),
+        "reports": {n: sha(os.path.join(a.out, n)) for n in ("COPYRIGHT", "evidence.tsv", "files.tsv", "license-texts.json", "problems.tsv", "sources.tsv")},
     }
     with open(os.path.join(a.out, "summary.json"), "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=2)

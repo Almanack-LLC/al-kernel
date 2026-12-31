@@ -25,6 +25,20 @@ export const HOST_CONTRACT_VERSION = "4.0.0";
 export const HOST_CONTRACT_PROFILE = "freebsd-wasm-up-quick-shell";
 export const HOST_CONTRACT_TESTED_MEMORY_MIB = 256;
 export const HOST_CONTRACT_GUEST_INITRD_PATH = "initrd";
+// The complete system (freebsd/system): its root is a disk, and it has no initrd.
+export const SYSTEM_CONTRACT_VERSION = "4.1.0";
+export const SYSTEM_CONTRACT_PROFILE = "freebsd-wasm-system";
+export const SYSTEM_CONTRACT_TESTED_MEMORY_MIB = 2048;
+export const SYSTEM_CONTRACT_CMDLINE = "vfs.root.mountfrom=ufs:/dev/wd0";
+export const SYSTEM_CONTRACT_ROOT_DISK = Object.freeze({
+	device_index: 0,
+	guest_device: "/dev/wd0",
+	root_fstype: "ufs",
+	writable: true,
+	file_format: "kwsparse",
+	file_format_note: "Little-endian: \"KWSPARS1\", the disk's size (u64), the block size (u32), the number n of stored blocks (u32); n block numbers (u64), ascending; the n blocks. Every other block is zeros. The host serves the decoded disk and keeps what the guest writes apart from the file.",
+	block_bytes: 4096,
+});
 export const PINNED_MIT_BLOCK_TS_SHA256 = "5d16cd067b949df6736408720f7965b6f9a8d2061faee937cc53bc59f7a1ce3a";
 export const PINNED_MIT_KERNEL_TS_SHA256 = "a38131a69fceef2202677d412cdf78dbd3f66273fb0d07d56b449d42b3589192";
 export const PINNED_MIT_NET_TS_SHA256 = "d6059e950ad28b99ed27956a82dca782f354e9ff56df553f4fce18b7c0c5a492";
@@ -505,11 +519,12 @@ export function inspectWasmBinaryInterface(wasmBytes) {
 export function buildHostContractDocument({
 	wasmBytes,
 	wasmSha256,
-	initrdBytes,
-	initrdSha256,
+	initrdBytes = null,
+	initrdSha256 = null,
+	rootDisk = null,	// the complete system's { file, bytes, sha256, logical_bytes, image_sha256 }, instead of the initrd
 	pin,
-	cmdline = "-s vfs.root.mountfrom=tarfs:/dev/md0",
-	memoryMiB = HOST_CONTRACT_TESTED_MEMORY_MIB,
+	cmdline = rootDisk ? SYSTEM_CONTRACT_CMDLINE : "-s vfs.root.mountfrom=tarfs:/dev/md0",
+	memoryMiB = rootDisk ? SYSTEM_CONTRACT_TESTED_MEMORY_MIB : HOST_CONTRACT_TESTED_MEMORY_MIB,
 }) {
 	const iface = inspectWasmBinaryInterface(wasmBytes);
 	if (iface.memories.length !== 1) {
@@ -522,21 +537,23 @@ export function buildHostContractDocument({
 
 	return {
 		schema: HOST_CONTRACT_SCHEMA,
-		contract_version: HOST_CONTRACT_VERSION,
+		contract_version: rootDisk ? SYSTEM_CONTRACT_VERSION : HOST_CONTRACT_VERSION,
 		license: "MIT",
 		copyright: "Copyright (C) 2026 Almanack LLC",
-		profile: HOST_CONTRACT_PROFILE,
+		profile: rootDisk ? SYSTEM_CONTRACT_PROFILE : HOST_CONTRACT_PROFILE,
 		artifacts: {
 			kernel: {
 				file: "kernel32.wasm",
 				bytes: wasmBytes.length,
 				sha256: wasmSha256,
 			},
-			initrd: {
-				file: "initrd.tar",
-				bytes: initrdBytes.length,
-				sha256: initrdSha256,
-			},
+			...(rootDisk ? { root_disk: { ...rootDisk } } : {
+				initrd: {
+					file: "initrd.tar",
+					bytes: initrdBytes.length,
+					sha256: initrdSha256,
+				},
+			}),
 			provenance: {
 				freebsd_upstream_commit: pin.freebsd_upstream.commit,
 				freebsd_wasm_bsd_commit: pin.freebsd_wasm_bsd_base.commit,
@@ -554,7 +571,7 @@ export function buildHostContractDocument({
 			},
 			cpus: 1,
 			jit: false,
-			initrd_preopen: {
+			...(rootDisk ? { root_disk: { ...SYSTEM_CONTRACT_ROOT_DISK } } : { initrd_preopen: {
 				preopen_dir: "/",
 				host_os_root_mapped: false,
 				backing_model: "isolated_readonly_dir_or_virtual_single_file_mount",
@@ -571,7 +588,7 @@ export function buildHostContractDocument({
 					fs_rights_inheriting_decimal: HOST_CONTRACT_INITRD_RIGHTS_INHERITING_DECIMAL,
 					enforces_minimal_rights_only: true,
 				},
-			},
+			} }),
 			console: {
 				default_cols: 80,
 				default_rows: 24,
@@ -671,7 +688,8 @@ export function buildHostContractDocument({
 export function verifyHostContractAgainstArtifacts({
 	contract,
 	wasmBytes,
-	initrdBytes,
+	initrdBytes = null,
+	rootDisk = null,	// as buildHostContractDocument's, from the bundle's own file
 	pin = null,
 	blockTsPath = null,
 	netFilesRoot = null,
@@ -683,20 +701,20 @@ export function verifyHostContractAgainstArtifacts({
 	if (contract.schema !== HOST_CONTRACT_SCHEMA) {
 		errors.push(`unexpected host contract schema: ${contract.schema} (expected ${HOST_CONTRACT_SCHEMA})`);
 	}
-	if (contract.contract_version !== HOST_CONTRACT_VERSION) {
-		errors.push(`unsupported host contract_version: ${contract.contract_version} (supported: ${HOST_CONTRACT_VERSION})`);
+	const version = rootDisk ? SYSTEM_CONTRACT_VERSION : HOST_CONTRACT_VERSION, profile = rootDisk ? SYSTEM_CONTRACT_PROFILE : HOST_CONTRACT_PROFILE;
+	const testedMemory = rootDisk ? SYSTEM_CONTRACT_TESTED_MEMORY_MIB : HOST_CONTRACT_TESTED_MEMORY_MIB;
+	if (contract.contract_version !== version) {
+		errors.push(`unsupported host contract_version: ${contract.contract_version} (supported: ${version})`);
 	}
 	if (contract.license !== "MIT") {
 		errors.push(`host contract license must be exact 'MIT', got '${contract.license}'`);
 	}
-	if (contract.profile !== HOST_CONTRACT_PROFILE) {
-		errors.push(`unsupported host contract profile: ${contract.profile} (expected ${HOST_CONTRACT_PROFILE})`);
+	if (contract.profile !== profile) {
+		errors.push(`unsupported host contract profile: ${contract.profile} (expected ${profile})`);
 	}
 
 	const wasmBuf = Buffer.isBuffer(wasmBytes) ? wasmBytes : Buffer.from(wasmBytes);
-	const initrdBuf = Buffer.isBuffer(initrdBytes) ? initrdBytes : Buffer.from(initrdBytes);
 	const actualWasmSha = sha256Hex(wasmBuf);
-	const actualInitrdSha = sha256Hex(initrdBuf);
 
 	if (contract.artifacts?.kernel?.file !== "kernel32.wasm") {
 		errors.push(`unexpected artifacts.kernel.file: ${contract.artifacts?.kernel?.file}`);
@@ -704,11 +722,22 @@ export function verifyHostContractAgainstArtifacts({
 	if (contract.artifacts?.kernel?.sha256 !== actualWasmSha || contract.artifacts?.kernel?.bytes !== wasmBuf.length) {
 		errors.push(`host contract kernel digest/size mismatch (contract=${contract.artifacts?.kernel?.sha256}, actual=${actualWasmSha})`);
 	}
-	if (contract.artifacts?.initrd?.file !== "initrd.tar") {
-		errors.push(`unexpected artifacts.initrd.file: ${contract.artifacts?.initrd?.file}`);
-	}
-	if (contract.artifacts?.initrd?.sha256 !== actualInitrdSha || contract.artifacts?.initrd?.bytes !== initrdBuf.length) {
-		errors.push(`host contract initrd digest/size mismatch (contract=${contract.artifacts?.initrd?.sha256}, actual=${actualInitrdSha})`);
+	if (rootDisk) {
+		if (!deepEqualJson(contract.artifacts?.root_disk, rootDisk)) {
+			errors.push(`host contract root_disk mismatch (contract=${JSON.stringify(contract.artifacts?.root_disk)}, actual=${JSON.stringify(rootDisk)})`);
+		}
+		if (contract.artifacts?.initrd !== undefined || contract.launch_parameters?.initrd_preopen !== undefined) {
+			errors.push("a system's host contract must not name an initrd");
+		}
+	} else {
+		const initrdBuf = Buffer.isBuffer(initrdBytes) ? initrdBytes : Buffer.from(initrdBytes);
+		const actualInitrdSha = sha256Hex(initrdBuf);
+		if (contract.artifacts?.initrd?.file !== "initrd.tar") {
+			errors.push(`unexpected artifacts.initrd.file: ${contract.artifacts?.initrd?.file}`);
+		}
+		if (contract.artifacts?.initrd?.sha256 !== actualInitrdSha || contract.artifacts?.initrd?.bytes !== initrdBuf.length) {
+			errors.push(`host contract initrd digest/size mismatch (contract=${contract.artifacts?.initrd?.sha256}, actual=${actualInitrdSha})`);
+		}
 	}
 	if (pin) {
 		if (contract.artifacts?.provenance?.freebsd_upstream_commit !== pin.freebsd_upstream?.commit) {
@@ -768,8 +797,8 @@ export function verifyHostContractAgainstArtifacts({
 		errors.push(`launch_parameters.jit must be false, got ${lp.jit}`);
 	}
 	const lm = lp.memory_mib ?? {};
-	if (lm.tested_profile !== HOST_CONTRACT_TESTED_MEMORY_MIB) {
-		errors.push(`launch_parameters.memory_mib.tested_profile must be ${HOST_CONTRACT_TESTED_MEMORY_MIB}, got ${lm.tested_profile}`);
+	if (lm.tested_profile !== testedMemory) {
+		errors.push(`launch_parameters.memory_mib.tested_profile must be ${testedMemory}, got ${lm.tested_profile}`);
 	}
 	if ("min" in lm || "max" in lm) {
 		errors.push("launch_parameters.memory_mib must not advertise unmeasured min/max bounds");
@@ -783,41 +812,46 @@ export function verifyHostContractAgainstArtifacts({
 			errors.push(`launch_parameters.memory_mib module_minimum_pages/bytes mismatch with binary (${expectedMinPages} pages)`);
 		}
 	}
-	const pre = lp.initrd_preopen ?? {};
-	if (pre.preopen_dir !== "/") {
-		errors.push(`launch_parameters.initrd_preopen.preopen_dir must be '/', got '${pre.preopen_dir}'`);
-	}
-	if (pre.host_os_root_mapped !== false) {
-		errors.push(`launch_parameters.initrd_preopen.host_os_root_mapped must be false (preopen_dir '/' is a guest-visible WASI preopen name, never the host OS root), got '${pre.host_os_root_mapped}'`);
-	}
-	if (pre.backing_model !== "isolated_readonly_dir_or_virtual_single_file_mount") {
-		errors.push(`launch_parameters.initrd_preopen.backing_model must be 'isolated_readonly_dir_or_virtual_single_file_mount', got '${pre.backing_model}'`);
-	}
-	if (typeof pre.preopen_dir_note !== "string" || pre.preopen_dir_note.length === 0) {
-		errors.push("launch_parameters.initrd_preopen.preopen_dir_note must be a non-empty string");
-	}
-	if (pre.guest_open_path !== HOST_CONTRACT_GUEST_INITRD_PATH) {
-		errors.push(`launch_parameters.initrd_preopen.guest_open_path must be '${HOST_CONTRACT_GUEST_INITRD_PATH}' (matches clean_src/wasi.c & js/core/wasi.ts), got '${pre.guest_open_path}'`);
-	}
-	if (pre.host_artifact_file !== contract.artifacts?.initrd?.file) {
-		errors.push(`launch_parameters.initrd_preopen.host_artifact_file ('${pre.host_artifact_file}') must match artifacts.initrd.file ('${contract.artifacts?.initrd?.file}')`);
-	}
-	if (pre.root_fstype !== "tarfs") {
-		errors.push(`launch_parameters.initrd_preopen.root_fstype must be 'tarfs', got '${pre.root_fstype}'`);
-	}
-	const wr = pre.wasi_rights ?? {};
-	if (
-		wr.spec !== "wasi_snapshot_preview1" ||
-		!deepEqualJson(wr.fs_rights_base_names, HOST_CONTRACT_INITRD_RIGHTS_BASE_NAMES) ||
-		wr.fs_rights_base_mask !== HOST_CONTRACT_INITRD_RIGHTS_BASE_MASK ||
-		wr.fs_rights_base_decimal !== HOST_CONTRACT_INITRD_RIGHTS_BASE_DECIMAL ||
-		wr.fs_rights_inheriting_mask !== HOST_CONTRACT_INITRD_RIGHTS_INHERITING_MASK ||
-		wr.fs_rights_inheriting_decimal !== HOST_CONTRACT_INITRD_RIGHTS_INHERITING_DECIMAL ||
-		wr.enforces_minimal_rights_only !== true
-	) {
-		errors.push(
-			`launch_parameters.initrd_preopen.wasi_rights must require exact minimal FD_READ|FD_FILESTAT_GET (${HOST_CONTRACT_INITRD_RIGHTS_BASE_MASK}, inheriting ${HOST_CONTRACT_INITRD_RIGHTS_INHERITING_MASK})`,
-		);
+	if (rootDisk) {
+		if (!deepEqualJson(lp.root_disk, SYSTEM_CONTRACT_ROOT_DISK)) errors.push("launch_parameters.root_disk differs from the canonical 4.1.0 specification");
+		if (lp.cmdline !== SYSTEM_CONTRACT_CMDLINE) errors.push(`launch_parameters.cmdline must be '${SYSTEM_CONTRACT_CMDLINE}', got '${lp.cmdline}'`);
+	} else {
+		const pre = lp.initrd_preopen ?? {};
+		if (pre.preopen_dir !== "/") {
+			errors.push(`launch_parameters.initrd_preopen.preopen_dir must be '/', got '${pre.preopen_dir}'`);
+		}
+		if (pre.host_os_root_mapped !== false) {
+			errors.push(`launch_parameters.initrd_preopen.host_os_root_mapped must be false (preopen_dir '/' is a guest-visible WASI preopen name, never the host OS root), got '${pre.host_os_root_mapped}'`);
+		}
+		if (pre.backing_model !== "isolated_readonly_dir_or_virtual_single_file_mount") {
+			errors.push(`launch_parameters.initrd_preopen.backing_model must be 'isolated_readonly_dir_or_virtual_single_file_mount', got '${pre.backing_model}'`);
+		}
+		if (typeof pre.preopen_dir_note !== "string" || pre.preopen_dir_note.length === 0) {
+			errors.push("launch_parameters.initrd_preopen.preopen_dir_note must be a non-empty string");
+		}
+		if (pre.guest_open_path !== HOST_CONTRACT_GUEST_INITRD_PATH) {
+			errors.push(`launch_parameters.initrd_preopen.guest_open_path must be '${HOST_CONTRACT_GUEST_INITRD_PATH}' (matches clean_src/wasi.c & js/core/wasi.ts), got '${pre.guest_open_path}'`);
+		}
+		if (pre.host_artifact_file !== contract.artifacts?.initrd?.file) {
+			errors.push(`launch_parameters.initrd_preopen.host_artifact_file ('${pre.host_artifact_file}') must match artifacts.initrd.file ('${contract.artifacts?.initrd?.file}')`);
+		}
+		if (pre.root_fstype !== "tarfs") {
+			errors.push(`launch_parameters.initrd_preopen.root_fstype must be 'tarfs', got '${pre.root_fstype}'`);
+		}
+		const wr = pre.wasi_rights ?? {};
+		if (
+			wr.spec !== "wasi_snapshot_preview1" ||
+			!deepEqualJson(wr.fs_rights_base_names, HOST_CONTRACT_INITRD_RIGHTS_BASE_NAMES) ||
+			wr.fs_rights_base_mask !== HOST_CONTRACT_INITRD_RIGHTS_BASE_MASK ||
+			wr.fs_rights_base_decimal !== HOST_CONTRACT_INITRD_RIGHTS_BASE_DECIMAL ||
+			wr.fs_rights_inheriting_mask !== HOST_CONTRACT_INITRD_RIGHTS_INHERITING_MASK ||
+			wr.fs_rights_inheriting_decimal !== HOST_CONTRACT_INITRD_RIGHTS_INHERITING_DECIMAL ||
+			wr.enforces_minimal_rights_only !== true
+		) {
+			errors.push(
+				`launch_parameters.initrd_preopen.wasi_rights must require exact minimal FD_READ|FD_FILESTAT_GET (${HOST_CONTRACT_INITRD_RIGHTS_BASE_MASK}, inheriting ${HOST_CONTRACT_INITRD_RIGHTS_INHERITING_MASK})`,
+			);
+		}
 	}
 	const con = lp.console ?? {};
 	if (!(Number.isInteger(con.default_cols) && con.default_cols > 0) || !(Number.isInteger(con.default_rows) && con.default_rows > 0)) {

@@ -71,6 +71,46 @@ export const AUDITED_JS_CORE_FILES = Object.freeze([
 /** What the page and the Node runners import; the closure is theirs. */
 export const HOST_ENTRY_POINTS = Object.freeze(["core/kernel.ts", "core/net.ts", "core/net-fetch.ts", "core/net-wisp.ts", "fbsd/tty-host.mjs", "fbsd/idb-disk.mjs", "fbsd/file-disk.mjs", "fbsd/full-sync.mjs", "node/net.ts"]);
 
+/** The two bundles with a root in initrd.tar have these. */
+export const SMALL_HOST = Object.freeze({ entries: HOST_ENTRY_POINTS, files: AUDITED_JS_CORE_FILES });
+
+/** The bundle of the complete system (freebsd/system) also has what opens its disk. */
+export const SYSTEM_HOST = Object.freeze({
+	entries: Object.freeze([...HOST_ENTRY_POINTS, "fbsd/root-disk.mjs", "node/disk.ts", "web/memory.ts"]),
+	files: Object.freeze([
+		...AUDITED_JS_CORE_FILES,
+		"core/devices.ts",
+		"core/distro.ts",
+		"core/load.ts",
+		"core/opfs-disk.ts",
+		"core/tailscale/bytes.ts",
+		"core/tailscale/client.ts",
+		"core/tailscale/control-hpack.ts",
+		"core/tailscale/control-netmap.ts",
+		"core/tailscale/control-noise.ts",
+		"core/tailscale/control-types.ts",
+		"core/tailscale/control.ts",
+		"core/tailscale/crypto.ts",
+		"core/tailscale/derp.ts",
+		"core/tailscale/disco.ts",
+		"core/tailscale/filter.ts",
+		"core/tailscale/guest.ts",
+		"core/tailscale/h2.ts",
+		"core/tailscale/peers.ts",
+		"core/tailscale/wireguard.ts",
+		"fbsd/root-disk.mjs",
+		"fbsd/sparse-base.mjs",
+		"node/disk.ts",
+		"node/fd-read.ts",
+		"web/disk.ts",
+		"web/memory.ts",
+		"web/opfs.ts",
+	]),
+});
+
+/** The host files of the bundle at `root`. */
+export const bundleHost = (root) => (existsSync(path.join(root, "system")) ? SYSTEM_HOST : SMALL_HOST);
+
 /**
  * Host files of this project, outside the SDK: a bundle has them under js/
  * as served; a checkout has them at these repository paths.
@@ -80,9 +120,9 @@ const REPO_SOURCES = Object.freeze({
 	"fbsd/idb-disk.mjs": "freebsd/kernel/fbsd_idb_disk.mjs",
 	"fbsd/file-disk.mjs": "freebsd/kernel/fbsd_file_disk.mjs",
 	"fbsd/full-sync.mjs": "freebsd/kernel/fbsd_full_sync.mjs",
+	"fbsd/root-disk.mjs": "freebsd/system/root_disk.mjs",
+	"fbsd/sparse-base.mjs": "freebsd/system/sparse_base.mjs",
 });
-
-const ALLOWLIST_SET = new Set(AUDITED_JS_CORE_FILES);
 
 /** Where `rel` is under `root` (a bundle or a checkout), and the directory it must stay in. */
 function hostFileLocation(root, rel) {
@@ -131,14 +171,14 @@ export function hasExactMitSpdxHeader(source) {
 }
 
 /**
- * Resolve an HTTP URL path under `/js/` strictly against AUDITED_JS_CORE_FILES.
+ * Resolve an HTTP URL path under `/js/` strictly against the files of `host`.
  * Rejects any symlink, traversal, non-allowlisted file, or non-exact-MIT file.
  */
-export function resolveAuditedJsFile(repoRoot, urlPath) {
+export function resolveAuditedJsFile(repoRoot, urlPath, host = SMALL_HOST) {
 	if (typeof urlPath !== "string" || !urlPath.startsWith("/js/")) return null;
 	const rel = urlPath.slice(4);
 	// Exact lexical match against the frozen allowlist (rejects .., //, backslashes, extra files).
-	if (!ALLOWLIST_SET.has(rel)) return null;
+	if (!host.files.includes(rel)) return null;
 
 	const { candidate, base } = hostFileLocation(repoRoot, rel);
 	let realJsRoot;
@@ -172,13 +212,13 @@ export function resolveAuditedJsFile(repoRoot, urlPath) {
 }
 
 /**
- * Audit the complete static transitive closure of HOST_ENTRY_POINTS.
+ * Audit the complete static transitive closure of the entries of `host`.
  * Fails closed if any file is missing, symlinked, non-exact-MIT, or imports a
- * file outside AUDITED_JS_CORE_FILES.
+ * file outside its files.
  */
-export function auditNodeHostClosure(repoRoot) {
+export function auditNodeHostClosure(repoRoot, host = SMALL_HOST) {
 	const visited = new Set();
-	const queue = [...HOST_ENTRY_POINTS];
+	const queue = [...host.entries];
 	const audited = [];
 
 	while (queue.length > 0) {
@@ -186,7 +226,7 @@ export function auditNodeHostClosure(repoRoot) {
 		if (visited.has(rel)) continue;
 		visited.add(rel);
 
-		const resolved = resolveAuditedJsFile(repoRoot, `/js/${rel}`);
+		const resolved = resolveAuditedJsFile(repoRoot, `/js/${rel}`, host);
 		if (!resolved) {
 			throw new Error(`Host closure audit failed (blocked/non-exact-MIT/symlink/unlisted): js/${rel}`);
 		}
@@ -194,21 +234,21 @@ export function auditNodeHostClosure(repoRoot) {
 
 		for (const m of resolved.source.matchAll(/(?:from|import)\s+["'](\.[^"']+)["']/g)) {
 			const next = path.posix.normalize(path.posix.join(path.posix.dirname(rel), m[1]));
-			if (!ALLOWLIST_SET.has(next)) {
+			if (!host.files.includes(next)) {
 				throw new Error(`Host closure audit failed: js/${rel} imports non-allowlisted js/${next}`);
 			}
 			if (!visited.has(next)) queue.push(next);
 		}
 	}
 
-	if (visited.size !== ALLOWLIST_SET.size) {
-		const extra = AUDITED_JS_CORE_FILES.filter((f) => !visited.has(f));
+	if (visited.size !== host.files.length) {
+		const extra = host.files.filter((f) => !visited.has(f));
 		throw new Error(`Host closure audit drift: allowlist has unused entries: ${extra.join(", ")}`);
 	}
 
 	return {
 		entry: "js/core/kernel.ts",
-		entries: HOST_ENTRY_POINTS.map((e) => `js/${e}`),
+		entries: host.entries.map((e) => `js/${e}`),
 		file_count: audited.length,
 		files: audited.sort(),
 		exact_mit_spdx_only: true,

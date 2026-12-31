@@ -34,7 +34,7 @@
 // the page; dataup checks it with fsck_ffs -p on the next boot. A disk copied
 // while mounted is not consistent, so neither runs while the kernel does.
 //
-// With conf.system {file} (development only so far) the guest is the complete
+// With conf.system {file} (the bundle of it) the guest is the complete
 // system instead (freebsd/system): its root is the image at `file`, read by
 // ranges, and what it changes is kept in this browser (root-disk.mjs). There is
 // no /data then. The states are the same, with system: true in the event; in

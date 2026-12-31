@@ -14,9 +14,13 @@
 #   rule:, dual:              the evidence of the rule
 # With them go every other comment of a compiled file that names an owner or
 # speaks of terms, and the full text of each license that ../nsh-license/spdx-templates.tsv has.
+#
+# And license-texts.json, for the SBOM: the words of each license that has no
+# name of SPDX's (LicenseRef-*), as the files that are under it have them.
 
 import collections
 import fnmatch
+import json
 import os
 import re
 import sys
@@ -42,9 +46,11 @@ BODY = dict(root.BODY, **{
     "MPL-2.0": "Mozilla Public License Version 2.0 1. Definitions", "OpenVision": "OpenVision also retains copyright to derivative works", "Caldera-no-preamble": "redistribution and use in source and binary forms",
 })
 SAME = dict(root.NO_SPDX_FULL, **{"BSD-2-Clause-FreeBSD": "BSD-2-Clause"})
+REFS = {"BSD-4.3TAHOE": "LicenseRef-BSD-4.3TAHOE"}	# as release_gate.mjs calls it in the SBOM
 FREE = {"Unlicense", "LicenseRef-public-domain"}	# ask for no notice
-COMMENTS = re.compile(r"/\*.*?\*/|(?://[^\n]*\n[ \t]*)+", re.S)
-HASHED = re.compile(r"(?:^#[^\n]*\n)+", re.M)
+COMMENTS = re.compile(r"/\*.*?\*/|(?://[^\n]*(?:\n[ \t]*|\Z))+", re.S)
+HASHED = re.compile(r"(?:^#[^\n]*(?:\n|\Z))+", re.M)
+ROFF = re.compile(r"(?:^[.']\\\"[^\n]*(?:\n|\Z))+", re.M)
 # An owner or terms. A comment too many does no harm.
 SPEAKS = re.compile(r"copyright|\(c\)\s*\w|©|\bcopr\b|licen[sc]|public domain|re-?distribut|rights? (?:reserved|to)\b|permission (?:is|to)\b|warrant(?:y|ies)|acknowledge?ment|provided that|freely", re.I)
 
@@ -200,6 +206,83 @@ class Texts:
                 for o in origin.split(" "):
                     path = os.path.join(v.src if kind == "src" else v.objtop, o)
                     self.file(o, path, *(v.lic.of("src", o, path) if kind == "src" else (license_, basis)), generated=kind == "generated", shipped=True)
+
+    def holds(self, rel, text, sentences):
+        """The shortest of a file's comments, or line of a manual page, that has the sentences, else the file (never a table)."""
+        has = lambda t: all(s in self.words(t.encode("utf-8", "surrogateescape")) for s in sentences)
+        table, page = rel.endswith(".src"), re.search(r"\.\d$", rel)
+        parts = comments(rel, text) + [root.leading_block(rel, text, table) or ""] + (ROFF.findall(text) + text.splitlines() if page else [])
+        return min((p for p in parts if has(p)), key=len, default=None if table or not has(text) else text)
+
+    @staticmethod
+    def refs(license_):
+        return [t for t in (REFS.get(t, t) for t in root.tokens(license_)) if t.startswith("LicenseRef-")]
+
+    def grants(self, rel, path, license_, basis, got):
+        """Put where the words of a file's LicenseRefs are into `got`: license -> rule -> its texts."""
+        way, _, what = basis.partition(":")
+        refs = self.refs(license_)
+        if not refs or (rel, basis) in self.granted:
+            return
+        self.granted.add((rel, basis))
+        if way == "notice" and what:
+            with open(path, encoding="utf-8", errors="surrogateescape") as f:
+                text = f.read()
+            for i, (l, g, ss) in enumerate(self.v.lic.notices):
+                if l == license_ and fnmatch.fnmatch(rel, g) and (t := self.holds(rel, text, ss)):
+                    for r in refs:
+                        got[r][way, i].append((self.name(rel), t))
+        elif way == "notice":	# known by its tag; the text has the words
+            for t in set(REFS) & set(root.tokens(license_)):
+                with open(path, encoding="utf-8", errors="surrogateescape") as f:
+                    text = f.read()
+                if norm(BODY[t]) in norm(text):
+                    got[REFS[t]][way, t].append((self.name(rel), own(rel, text, lambda x: classified(x) == license_)))
+        elif way == "from":
+            for s in what.split(","):
+                self.grants(s, p := os.path.join(self.v.src, s), *self.v.lic.of("src", s, p), got)
+        elif way in ("rule", "dual"):
+            type_, _, glob = what.partition(":")
+            evidence = next(r for r in self.v.rules if (r["type"], r["glob"]) == (type_, glob))["evidence"] if way == "rule" else [next(d for d in self.v.lic.dual if d["glob"] == what)["evidence"]]
+            for e in evidence:
+                p = os.path.join(self.v.src, e)
+                if type_ in ("generated", "installed"):	# its sources
+                    self.grants(e, p, *((closure.notice(p), "notice") if os.path.isabs(e) else self.v.lic.of("src", e, p)), got)
+                    continue
+                with open(p, encoding="utf-8", errors="surrogateescape") as f:
+                    text, its = f.read(), closure.notice(p)
+                offer = [self.words(d["offer"].encode()).strip() for d in self.v.lic.dual if way == "dual" and d["glob"] == what]
+                for r in refs:
+                    got[r][way, what].append((self.name(e), self.holds(e, text, offer) if offer else own(e, text, lambda t: classified(t) == its)))
+
+    def licenses(self, out):
+        """license-texts.json: for each LicenseRef-* of the image, a text by every rule that knew it.
+        Empty if there is a problem already."""
+        v, got, self.granted = self.v, collections.defaultdict(lambda: collections.defaultdict(list)), set()
+        refs = set()
+        for path, (_, license_, basis, _, origin) in v.sources.items() if not v.problems else ():
+            refs.update(self.refs(license_))
+            self.grants(origin, path, license_, basis, got)
+        for _, kind, license_, basis, _, origin in v.files if not v.problems else ():
+            refs.update(self.refs(license_))
+            for o in origin.split(" ") if kind in ("src", "generated") else [origin]:
+                path = os.path.join(v.objtop if kind == "generated" else v.src, o)
+                self.grants(o, path, *(v.lic.of("src", o, path) if kind == "src" else (license_, basis)), got)
+        told = {}
+        for ref in sorted(refs):
+            ways, texts = got[ref], {}
+            for (way, _), found in sorted(ways.items(), key=str):
+                found = [x for x in found if x[1]]
+                if found and (way != "dual" or all(w == "dual" for w, _ in ways)):
+                    source, text = min(found, key=lambda x: (len(x[1]), x))
+                    text = text.encode("utf-8", "surrogateescape").strip(b"\n")
+                    texts.setdefault(self.words(text), {"source": source, "text": text.decode("utf-8", "replace")})
+            told[ref] = sorted(texts.values(), key=lambda t: t["source"])
+            if not told[ref]:
+                v.problem("notice", ref, "no file has its words")
+        with open(out, "w", encoding="utf-8") as f:
+            json.dump(told, f, indent=1, ensure_ascii=False)
+            f.write("\n")
 
     def write(self, out):
         with open(out, "wb") as f:

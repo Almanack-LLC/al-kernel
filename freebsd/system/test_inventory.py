@@ -247,7 +247,7 @@ def one_more(w):
 
 
 # name, a change before the build, a change after it, the problems it must give,
-# what system-notices.txt must have and must not have
+# what system-notices.txt and license-texts.json must have and must not have
 CASES = [
     ("as it should be", None, None, [], ["lib/old.c\n====\n/* Do as you please with it. */", "contrib/part/LICENSE\n====\n/* SPDX-License-Identifier: MIT */", "\nCOPYRIGHT\n", "\nlib/gen.src\n",
                                          "the license MIT\n====\nThe terms of MIT.", "the license BSD-2-Clause\n====\n"], ["int old", "PLAIN", "ONE 1", "share/page"]),
@@ -257,6 +257,7 @@ CASES = [
      ["lib/old.c\n====\n/* License: do as you please with it. */\n/* Copyright (c) 1990 Somebody */\n", "contrib/part/part.h\n====\n/* taken from there, see LICENSE\n * Copyright 1991 Another */\n"], ["int old", "PART"]),
     *((f"an owner told by {mark}", (lambda mark: lambda w: w.sources.update({"contrib/part/part.h": f"/*\n * part.h\n * {mark} An Owner\n *\n * See the file LICENSE for the license\n */\n#define PART 1\n/* {mark} Another */\n"}))(mark), None, [],
        [f"contrib/part/part.h\n====\n/*\n * part.h\n * {mark} An Owner\n", f"contrib/part/part.h\n====\n/* {mark} Another */\n"], ["PART 1"]) for mark in ("(c) 2005, 2006", "(C)2005", "(c)", "©", "© 2005", "Copr. 2005", "COPYRIGHT")),
+    ("an owner in a last line without its end", lambda w: w.sources.update({"contrib/part/part.h": "/* see LICENSE */\n#define PART 1\n// (c) 2005 An Owner"}), None, [], ["contrib/part/part.h\n====\n// (c) 2005 An Owner\n"], ["PART 1"]),
     ("terms after the first notice", lambda w: w.sources.update({"lib/old.c": "/* Do as you please with it. */\nint old;\n/* An acknowledgement of Somebody must be kept. */\n"}), None, [],
      ["lib/old.c\n====\n/* Do as you please with it. */\n", "lib/old.c\n====\n/* An acknowledgement of Somebody must be kept. */\n"], ["int old"]),
     ("the name of a license of our own and no terms", lambda w: w.sources.update({"lib/plain.h": "/* SPDX-License-Identifier: LicenseRef-Unicode-mapping */\n"}), None, [["notice", "lib/plain.h"]]),
@@ -275,7 +276,7 @@ CASES = [
     ("a notice nobody knows", lambda w: w.sources.update({"lib/plain.h": "/* Copyright 1989 AT&T, all rights reserved */\n"}), None, [["source", "lib/plain.h"]]),
     ("a part's file that takes the license back", lambda w: w.sources.update({"contrib/part/part.h": SUN}), None, [["source", "contrib/part/part.h"]]),
     ("a known notice that is taken back", lambda w: w.sources.update({"lib/old.c": "/* All rights reserved. Do as you please with it. Confidential. */\nint old;\n"}), None, [["source", "lib/old.c"]]),
-    ("a table made from a mapping", lambda w: w.sources.update({"share/table.src": TABLE}), lambda w: made(w, "share/table.mps", "table.mps"), [], ["\nshare/table.src\n====\n# License: You may use the information here.\n"], ["0x21"]),
+    ("a table made from a mapping", lambda w: w.sources.update({"share/table.src": TABLE}), lambda w: made(w, "share/table.mps", "table.mps"), [], ["\nshare/table.src\n====\n# License: You may use the information here.\n", '"LicenseRef-Unicode-mapping": [\n  {\n   "source": "share/table.src",\n   "text": "# License: You may use the information here."'], ["0x21"]),
     ("the mapping itself", lambda w: w.sources.update({"share/table.src": TABLE}), lambda w: w.files.update({"share/table.src": os.path.join(w.src, "share/table.src")}), [["file", "share/table.src"]]),
     ("a certificate bundle with one part refused", lambda w: w.sources.update({"certs/a.pem": BSD + CERT % "QQ==", "certs/b.pem": GPL + CERT % "Qg=="}), lambda w: bundle(w), [["file", "etc/cert.pem"]]),
     ("a dual license without a row", lambda w: w.sources.update({"lib/plain.h": w.sources["lib/dual.h"]}), None, [["source", "lib/plain.h"]]),
@@ -342,7 +343,7 @@ def main():
         code, got = w.run()
         ok = (code == 1 and any(g[0] == "source" for g in got)) if want is None else code == bool(want) and got == want
         if texts:
-            told = mkimage.read(os.path.join(top, "out/system-notices.txt")).decode()
+            told = mkimage.read(os.path.join(top, "out/system-notices.txt")).decode() + mkimage.read(os.path.join(top, "out/license-texts.json")).decode()
             got += [x for x in texts[0] if x not in told] + [x for x in texts[1] if x in told]
             ok = ok and got == want
         print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f": exit {code}, {json.dumps(got)}"))

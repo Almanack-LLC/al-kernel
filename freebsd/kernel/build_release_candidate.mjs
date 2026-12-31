@@ -43,7 +43,7 @@ import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 
 import * as evidence from "./evidence.mjs";
-import { AUDITED_JS_CORE_FILES, auditNodeHostClosure, resolveAuditedJsFile } from "./host_allowlist.mjs";
+import { auditNodeHostClosure, hasExactMitSpdxHeader, resolveAuditedJsFile, SMALL_HOST, SYSTEM_HOST } from "./host_allowlist.mjs";
 import { buildHostContractDocument } from "./host_contract.mjs";
 import {
 	ALLOWED_NSH_SPDX_LICENSES,
@@ -51,9 +51,13 @@ import {
 	deriveCanonicalSpdxFromNshPackagesTsv,
 	deriveCanonicalSpdxFromReportLicenses,
 	evaluateReleaseGate,
+	hashFile,
 	parseKernelNoticesTsv,
 	parseRootNoticesTsv,
 	rootScopedCopyleft,
+	systemLicenseInfos,
+	systemLicenses,
+	systemRootDisk,
 	walkBundleFiles,
 } from "./release_gate.mjs";
 import { verifyCandidateArtifacts } from "./serve_candidate.mjs";
@@ -71,10 +75,17 @@ function getArg(flag) {
 const outDir = path.resolve(getArg("--out") ?? process.env.FBSD_RELEASE_CANDIDATE_OUT ?? path.join(OUT, "release-candidate"));
 const manifestPath = path.resolve(getArg("--manifest") ?? path.join(HERE, "candidate_manifest_stock.json"));
 const wasmPath = path.resolve(getArg("--wasm") ?? evidence.KERNEL);
-const initrdPath = path.resolve(getArg("--initrd") ?? evidence.MINIMAL_ROOT);
+// The complete system instead of a root in initrd.tar: freebsd/system/build.sh's directory
+// ($FREEBSD_ROOT_WORK/system), of which system.kwsparse and inventory/ are used.
+const systemDir = getArg("--system") ?? null;
+if (systemDir && ["--initrd", "--root-closure-dir", "--pkgset-dir", "--data-disk-template"].some((a) => getArg(a))) {
+	throw new Error("--system: the complete system has its own root, packages and disk");
+}
+const systemInventoryDir = systemDir ? path.join(systemDir, "inventory") : null;
+const initrdPath = systemDir ? null : path.resolve(getArg("--initrd") ?? evidence.MINIMAL_ROOT);
 const nshDir = path.resolve(getArg("--nsh-dir") ?? evidence.NSH_CANDIDATE);
 const kernelGateDir = getArg("--kernel-gate-dir") ?? evidence.KERNEL_GATE;
-const rootClosureDir = getArg("--root-closure-dir") ?? evidence.MINIMAL_CLOSURE;
+const rootClosureDir = systemDir ? null : getArg("--root-closure-dir") ?? evidence.MINIMAL_CLOSURE;
 // The package set fbsd-pkg installs (freebsd/root/build.sh pkgset: files/, closure/, MANIFEST.tsv),
 // shipped at pkg/ for the interactive root only; release_gate.mjs gate 8 checks it.
 const pkgsetDir = getArg("--pkgset-dir") ?? null;
@@ -102,14 +113,15 @@ if (existsSync(outDir)) {
 
 // 1. Audit host closure & candidate artifacts before staging.
 const pin = JSON.parse(readFileSync(path.join(HERE, "PIN.json"), "utf8"));
-const hostClosure = auditNodeHostClosure(ROOT);
+const host = systemDir ? SYSTEM_HOST : SMALL_HOST;
+const hostClosure = auditNodeHostClosure(ROOT, host);
 const verified = verifyCandidateArtifacts({
 	repoRoot: ROOT,
 	manifestPath,
 	wasmPath,
 	initrdPath,
 });
-if (!verified.initrdBytes || !verified.initrdSha256) {
+if (!systemDir && (!verified.initrdBytes || !verified.initrdSha256)) {
 	throw new Error("Release candidate requires a manifest-declared stock initrd.tar");
 }
 // Debug-stripped kernel: when PIN.json pins kernel_gate.derivation, the shipped kernel must be
@@ -163,7 +175,7 @@ const armuserUnpack = path.join(kernelWork, "armuser", "unpack", `armuser-${pin.
 // Match initrd against trusted PIN.json root_gate profiles (minimal / interactive).
 let matchedRootProfile = null;
 let matchedRootPin = null;
-if (pin.root_gate && typeof pin.root_gate === "object") {
+if (!systemDir && pin.root_gate && typeof pin.root_gate === "object") {
 	for (const [profName, profSpec] of Object.entries(pin.root_gate)) {
 		if (profSpec && profSpec.initrd_sha256 === verified.initrdSha256) {
 			matchedRootProfile = profName;
@@ -172,7 +184,7 @@ if (pin.root_gate && typeof pin.root_gate === "object") {
 		}
 	}
 }
-if (!matchedRootProfile || !matchedRootPin) {
+if (!systemDir && (!matchedRootProfile || !matchedRootPin)) {
 	throw new Error(
 		`Refusing unpinned root profile: initrd sha256=${verified.initrdSha256} does not match any profile in PIN.json root_gate`,
 	);
@@ -235,11 +247,13 @@ const verifiedKernelSummary = loadPinVerifiedGateSummary(
 	pin.kernel_gate?.gate_summary_sha256,
 	"kernel gate",
 );
-const verifiedRootSummary = loadPinVerifiedGateSummary(
-	rootClosureDir,
-	matchedRootPin.gate_summary_sha256,
-	`root gate (${matchedRootProfile})`,
-);
+const verifiedRootSummary = systemDir
+	? loadPinVerifiedGateSummary(systemInventoryDir, pin.system?.inventory_summary_sha256, "system inventory")
+	: loadPinVerifiedGateSummary(
+		rootClosureDir,
+		matchedRootPin.gate_summary_sha256,
+		`root gate (${matchedRootProfile})`,
+	);
 const verifiedNshSummary = loadPinVerifiedGateSummary(
 	nshGateDir,
 	pin.nsh_web?.gate_summary_sha256,
@@ -251,6 +265,7 @@ function expectedNoticeShaFromGate(spec) {
 		return verifiedKernelSummary?.notices?.files?.[spec.gateNoticeKey] ?? null;
 	}
 	if (spec.gateSource === "root") {
+		if (systemDir) return verifiedRootSummary.reports?.COPYRIGHT ?? null;
 		return verifiedRootSummary?.notices?.files?.[spec.gateNoticeKey] ?? null;
 	}
 	if (spec.gateSource === "nsh") {
@@ -331,7 +346,7 @@ const VERBATIM_LICENSE_SPECS = [
 	{
 		dest: "LICENSES/FREEBSD-15.2-COPYRIGHT.txt",
 		primarySrc: null,
-		gateSrc: rootClosureDir ? path.join(rootClosureDir, "notices", "files", "COPYRIGHT") : null,
+		gateSrc: systemDir ? path.join(systemInventoryDir, "COPYRIGHT") : rootClosureDir ? path.join(rootClosureDir, "notices", "files", "COPYRIGHT") : null,
 		gateSource: "root",
 		gateNoticeKey: "notices/files/COPYRIGHT",
 		spdx: "BSD-2-Clause",
@@ -437,7 +452,14 @@ try {
 
 	// 3a. Kernel, stock initrd, PIN.json, self-contained manifest.json.
 	copyRegularFile(wasmPath, path.join(stageDir, "kernel32.wasm"));
-	copyRegularFile(initrdPath, path.join(stageDir, "initrd.tar"));
+	let rootDisk = null, systemRel = null;	// the system's disk, as systemRootDisk() has it
+	if (systemDir) {
+		const src = path.join(systemDir, "system.kwsparse");
+		systemRel = `system/fbsd-${hashFile(src).sha256.slice(0, 16)}.kwsparse`;
+		copyRegularFile(src, path.join(stageDir, systemRel));
+		rootDisk = systemRootDisk(stageDir, systemRel, hashFile(path.join(stageDir, systemRel)), verifiedRootSummary.image_sha256);
+		copyRegularFile(path.join(systemInventoryDir, "system-notices.txt"), path.join(stageDir, "LICENSES", "system-notices.txt"));
+	} else copyRegularFile(initrdPath, path.join(stageDir, "initrd.tar"));
 	copyRegularFile(path.join(HERE, "PIN.json"), path.join(stageDir, "PIN.json"));
 
 	const bundleManifest = {
@@ -450,10 +472,12 @@ try {
 			...verified.manifest.kernel,
 			file: "kernel32.wasm",
 		},
-		initrd: {
-			...verified.manifest.initrd,
-			file: "initrd.tar",
-		},
+		...(systemDir ? { initrd: undefined, root_closure_gate: "system_inventory", system: rootDisk } : {
+			initrd: {
+				...verified.manifest.initrd,
+				file: "initrd.tar",
+			},
+		}),
 	};
 	writeFileSync(path.join(stageDir, "manifest.json"), JSON.stringify(bundleManifest, null, 2) + "\n");
 
@@ -461,17 +485,19 @@ try {
 	const hostContractDoc = buildHostContractDocument({
 		wasmBytes: verified.wasmBytes,
 		wasmSha256: verified.wasmSha256,
-		initrdBytes: verified.initrdBytes,
-		initrdSha256: verified.initrdSha256,
+		...(systemDir ? { rootDisk } : {
+			initrdBytes: verified.initrdBytes,
+			initrdSha256: verified.initrdSha256,
+			cmdline: "-s vfs.root.mountfrom=tarfs:/dev/md0",
+			memoryMiB: 256,
+		}),
 		pin,
-		cmdline: "-s vfs.root.mountfrom=tarfs:/dev/md0",
-		memoryMiB: 256,
 	});
 	writeFileSync(path.join(stageDir, "host_contract.json"), JSON.stringify(hostContractDoc, null, 2) + "\n");
 
-	// 3b. Exact 44-file MIT host closure (js/core/*.ts, js/node/net.ts, js/fbsd/tty-host.mjs, js/fbsd/idb-disk.mjs, js/fbsd/file-disk.mjs and js/fbsd/full-sync.mjs).
-	for (const rel of AUDITED_JS_CORE_FILES) {
-		const resolved = resolveAuditedJsFile(ROOT, "/js/" + rel);
+	// 3b. The exact MIT host closure (host_allowlist.mjs).
+	for (const rel of host.files) {
+		const resolved = resolveAuditedJsFile(ROOT, "/js/" + rel, host);
 		if (!resolved) throw new Error(`Host file not exact-MIT or missing: js/${rel}`);
 		copyRegularFile(resolved.path, path.join(stageDir, "js", rel));
 	}
@@ -677,10 +703,15 @@ SOFTWARE.
 	}
 	if (dataDiskTemplate) copyRegularFile(dataDiskTemplate, path.join(stageDir, "disk", "kwdata-ufs.img.gz"));
 
+	const hostNoticeLine = systemDir
+		? `- Host (js/): ${host.files.length} files, exact full SPDX-License-Identifier: MIT.`
+		: "- Host (js/core/*.ts, js/node/net.ts, js/fbsd/tty-host.mjs, js/fbsd/idb-disk.mjs, js/fbsd/file-disk.mjs, js/fbsd/full-sync.mjs): 44 files, exact full SPDX-License-Identifier: MIT.";
 	const rootProgramDesc = isInteractiveRoot
 		? "init, sh, uname, reboot, reroot_seed, stty, nvi, mount, and termcap.db"
 		: "init, sh, uname, reboot, reroot_seed";
-	const rootNoticeStatusLine = bundledRootNoticeCount > 0
+	const rootNoticeStatusLine = systemDir
+		? `- System (${systemRel}): FreeBSD 15.2, built from source. Its licenses are those of the inventory of freebsd/system (0 problems); the ${verifiedRootSummary.notices.texts} distinct notices of what was compiled or generated are in LICENSES/system-notices.txt, each after the names of its files. Files that are in the image as they are in the source have their notices themselves.`
+		: bundledRootNoticeCount > 0
 		? `- Userland root (initrd.tar ${verified.initrdSha256}): hash-bound to independent root closure + final ELF binding + ${bundledRootNoticeCount} verbatim source notice files bundled in LICENSES/root-notices/ (0 vetoes, 0 unresolved inputs, 0 tar problems across ${rootProgramDesc}).`
 		: `- Userland root (initrd.tar ${verified.initrdSha256}): root closure + ELF binding have 0 vetoes, BUT authoritative per-source root notice bundle + hash inventory (e.g. contrib/gdtoa/dtoa.c Lucent Technologies HPND-style notice) is MISSING; aggregate release gate FAILS CLOSED until bundled verbatim in LICENSES/root-notices/.`;
 
@@ -692,7 +723,9 @@ SOFTWARE.
 		? `- Kernel (kernel32.wasm ${verified.wasmSha256}${gatedWasmSha !== verified.wasmSha256 ? `, debug-stripped with pinned llvm-objcopy --strip-debug from gated ${gatedWasmSha} (kernel-derivation/1)` : ""}): hash-bound to independent kernel closure + relink/re-lowering + ${bundledKernelNoticeCount} verbatim source/template/shipped notice files bundled in LICENSES/kernel-notices/ (0 vetoes, 0 problems; incl. sys/kern/kern_ntptime.c University of Delaware & sys/kern/subr_rman.c M.I.T. notices).`
 		: `- Kernel (kernel32.wasm ${verified.wasmSha256}): kernel closure has 0 vetoes, BUT authoritative per-source kernel-notices/1 bundle is MISSING; aggregate release gate FAILS CLOSED until bundled verbatim in LICENSES/kernel-notices/.`;
 
-	const noticesScopeLine = isInteractiveRoot
+	const noticesScopeLine = systemDir
+		? "Scope: Complete FreeBSD system on Wasm, candidate bundle"
+		: isInteractiveRoot
 		? "Scope: Interactive terminal/vi FreeBSD/Wasm candidate bundle"
 		: "Scope: Minimal static quick-shell FreeBSD/Wasm candidate bundle";
 
@@ -705,7 +738,9 @@ Bundled verbatim license texts in LICENSES/:
 ${VERBATIM_LICENSE_SOURCES.map((l) => `- ${l.dest} (${l.spdx})`).join("\n")}
 - LICENSES/ALMANACK-MIT.txt (MIT)
 ${bundledKernelNoticeCount > 0 ? `- LICENSES/kernel-notices/** (${bundledKernelNoticeCount} verbatim FreeBSD/Wasm kernel source, template, and shipped license notice files)` : "- LICENSES/kernel-notices/** (MISSING — aggregate gate FAILS CLOSED until authoritative kernel-notices/1 notices are generated and bundled)"}
-${bundledRootNoticeCount > 0 ? `- LICENSES/root-notices/** (${bundledRootNoticeCount} verbatim FreeBSD root source notice files)` : "- LICENSES/root-notices/** (MISSING — aggregate gate FAILS CLOSED until authoritative root notices are generated and bundled)"}${existsSync(path.join(stageDir, "LICENSES", "root-notices", "files", "secure", "caroot", "trusted")) ? `
+${systemDir ? `- LICENSES/system-notices.txt (the notices of the system's disk)
+- The disk's /usr/share/certs/ and /etc/ssl/: Mozilla's root certificates as FreeBSD extracts them, MPL-2.0, the bundle's one
+  copyleft component. They are their own Source Code Form. The license's text is in LICENSES/system-notices.txt.` : bundledRootNoticeCount > 0 ? `- LICENSES/root-notices/** (${bundledRootNoticeCount} verbatim FreeBSD root source notice files)` : "- LICENSES/root-notices/** (MISSING — aggregate gate FAILS CLOSED until authoritative root notices are generated and bundled)"}${existsSync(path.join(stageDir, "LICENSES", "root-notices", "files", "secure", "caroot", "trusted")) ? `
 - initrd.tar's /usr/share/certs/cert.pem (the CA bundle): Mozilla's root certificates as FreeBSD extracts them, MPL-2.0, the
   bundle's one copyleft file. It is its own Source Code Form: the PEM files of LICENSES/root-notices/files/secure/caroot/trusted/,
   concatenated in name order, each with its notice naming the license (http://mozilla.org/MPL/2.0/). The license's
@@ -721,7 +756,7 @@ Derived FreeBSD arm64 Notice (retained from sys/arm64/arm64/trap.c & vm_machdep.
 Component Notice Status:
 ${kernelNoticeStatusLine}
 ${rootNoticeStatusLine}
-- Host (js/core/*.ts, js/node/net.ts, js/fbsd/tty-host.mjs, js/fbsd/idb-disk.mjs, js/fbsd/file-disk.mjs, js/fbsd/full-sync.mjs): 44 files, exact full SPDX-License-Identifier: MIT.
+${hostNoticeLine}
 ${nshNoticeStatusLine}
 
 ------------------------------------------------------------------------
@@ -734,16 +769,19 @@ ${kernelNoticesSummaryLine}
 	copyRegularFile(path.join(HERE, "host_allowlist.mjs"), path.join(stageDir, "bin", "host_allowlist.mjs"));
 	copyRegularFile(path.join(HERE, "wisp_relay.mjs"), path.join(stageDir, "bin", "wisp_relay.mjs"));
 	copyRegularFile(path.join(HERE, "host_contract.mjs"), path.join(stageDir, "bin", "host_contract.mjs"));
+	const rangeTs = path.join(ROOT, "web/server/range.ts");	// serve_browser.mjs sends a system's disk with it
+	if (!hasExactMitSpdxHeader(readFileSync(rangeTs, "utf8"))) throw new Error(`not exact-MIT: ${rangeTs}`);
+	copyRegularFile(rangeTs, path.join(stageDir, "bin", "range.ts"));
 
 	writeFileSync(path.join(stageDir, "bin", "verify_bundle.mjs"), `// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Almanack LLC
 // Self-contained bundle verifier for isolated FreeBSD/Wasm release-candidate packages.
 
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readSync } from "node:fs";
 import path from "node:path";
 
-import { auditNodeHostClosure } from "./host_allowlist.mjs";
+import { auditNodeHostClosure, bundleHost } from "./host_allowlist.mjs";
 import { checkHostRuntimeCapabilities, verifyHostContractAgainstArtifacts } from "./host_contract.mjs";
 
 export const POLICY_ALLOWED_WASM_IMPORTS = Object.freeze([
@@ -782,8 +820,25 @@ function sha256Hex(buf) {
 	return createHash("sha256").update(buf).digest("hex");
 }
 
+/** The complete system's disk (system/), read in pieces: it must be manifest.json's, and named after its content. */
+function verifySystemDisk(bundleRoot, system) {
+	const hash = createHash("sha256"), buf = Buffer.allocUnsafe(1 << 20), fd = openSync(path.join(bundleRoot, system.file), "r");
+	let bytes = 0, logical = 0;
+	try {
+		for (let n; (n = readSync(fd, buf, 0, buf.length, null)) > 0; bytes += n) {
+			if (bytes === 0) logical = Number(buf.readBigUInt64LE(8));
+			hash.update(buf.subarray(0, n));
+		}
+	} finally {
+		closeSync(fd);
+	}
+	const sha256 = hash.digest("hex");
+	if (sha256 !== system.sha256 || bytes !== system.bytes || system.file !== \`system/fbsd-\${sha256.slice(0, 16)}.kwsparse\`) throw new Error(\`\${system.file} digest/size mismatch with manifest.json\`);
+	return { file: system.file, bytes, sha256, logical_bytes: logical, image_sha256: system.image_sha256 };
+}
+
 export function verifySelfContainedBundle(bundleRoot) {
-	const closure = auditNodeHostClosure(bundleRoot);
+	const closure = auditNodeHostClosure(bundleRoot, bundleHost(bundleRoot));
 	const manifestPath = path.join(bundleRoot, "manifest.json");
 	const pinPath = path.join(bundleRoot, "PIN.json");
 	if (!existsSync(manifestPath)) throw new Error(\`Missing manifest.json in \${bundleRoot}\`);
@@ -795,16 +850,16 @@ export function verifySelfContainedBundle(bundleRoot) {
 	if (manifest.provenance?.armuser_commit !== pin.armuser?.commit) throw new Error("PIN/manifest armuser_commit mismatch");
 
 	const wasmPath = path.join(bundleRoot, manifest.kernel.file);
-	const initrdPath = path.join(bundleRoot, manifest.initrd.file);
 	const wasmBytes = readFileSync(wasmPath);
-	const initrdBytes = readFileSync(initrdPath);
+	const system = manifest.system ? verifySystemDisk(bundleRoot, manifest.system) : null;
+	const initrdBytes = system ? null : readFileSync(path.join(bundleRoot, manifest.initrd.file));
 	const wasmSha256 = sha256Hex(wasmBytes);
-	const initrdSha256 = sha256Hex(initrdBytes);
+	const initrdSha256 = system ? null : sha256Hex(initrdBytes);
 
 	if (wasmBytes.length !== manifest.kernel.bytes || wasmSha256 !== manifest.kernel.sha256) {
 		throw new Error("kernel32.wasm digest/size mismatch with manifest.json");
 	}
-	if (initrdBytes.length !== manifest.initrd.bytes || initrdSha256 !== manifest.initrd.sha256) {
+	if (!system && (initrdBytes.length !== manifest.initrd.bytes || initrdSha256 !== manifest.initrd.sha256)) {
 		throw new Error("initrd.tar digest/size mismatch with manifest.json");
 	}
 	for (const pat of ["armuser_oom_inject", "armuser_stuck_fault_inject"]) {
@@ -829,14 +884,15 @@ export function verifySelfContainedBundle(bundleRoot) {
 	const contractCheck = verifyHostContractAgainstArtifacts({
 		contract: hostContract,
 		wasmBytes,
-		initrdBytes,
+		initrdBytes: initrdBytes ?? Buffer.alloc(0),
+		rootDisk: system,
 		pin,
 	});
 	if (!contractCheck.valid) {
 		throw new Error(\`host_contract.json verification failed: \${contractCheck.errors.join("; ")}\`);
 	}
 
-	return { closure, manifest, hostContract, wasmBytes, wasmSha256, initrdBytes, initrdSha256, imports, exports };
+	return { closure, manifest, hostContract, wasmBytes, wasmSha256, initrdBytes, initrdSha256, system, imports, exports };
 }
 
 export async function verifyHostEngineForBundle(hostContract) {
@@ -856,7 +912,7 @@ export async function verifyHostEngineForBundle(hostContract) {
 //   node bin/run_node.mjs [--out FILE]
 //       the smoke test: boots, runs a trap, a pipeline and uname, powers off
 //   node bin/run_node.mjs --interactive [--no-net | --net-wisp URL]
-//       [--data FILE] [--input TEXT] [--timeout SECONDS] [--cmdline CMDLINE]
+//       [--data FILE | --disk FILE] [--input TEXT] [--timeout SECONDS] [--cmdline CMDLINE]
 //       the console on this terminal, as unkernel's CLI (js/cli.ts) has it:
 //       raw mode when stdin is a TTY, the terminal's size (and its changes)
 //       as the console's, Ctrl-] quits. A piped stdin is the console's input.
@@ -885,16 +941,24 @@ export async function verifyHostEngineForBundle(hostContract) {
 // flush of FILE succeeded. After a quit,
 // dataup checks the disk with fsck_ffs -p on the next boot.
 //
+// In the bundle of the complete system (system/) the guest starts from its own
+// disk and logs its user in on the console. --disk FILE is that disk, written
+// in place: a missing FILE is made from the shipped one (it has the disk's full
+// size, 2 GiB). Without --disk, what the guest writes stays in memory and is gone
+// at the end. Halt with \`su root -c "shutdown -p now"\`; the rest is as --data
+// has it. There is no --data and no fbsd-pkg: use FreeBSD's pkg.
+//
 // --input TEXT is typed into the console once the kernel asks for the
-// single-user shell: \\n is Enter, ^C Ctrl-C, {N} a pause of N seconds, {sync}
+// single-user shell, or the complete system shows its prompt: \\n is Enter, ^C Ctrl-C, {N} a pause of N seconds, {sync}
 // a full sync of /data, waited for.
 // --timeout stops the kernel after SECONDS.
 
-import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 
+import { bundleHost } from "./host_allowlist.mjs";
 import { verifyHostEngineForBundle, verifySelfContainedBundle } from "./verify_bundle.mjs";
 
 const BUNDLE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -912,7 +976,12 @@ const lp = verified.hostContract.launch_parameters;
 const cmdline = getArg("--cmdline") ?? lp.cmdline;
 const interactive = process.argv.includes("--interactive");
 const outJson = getArg("--out") ?? null;
-const timeoutMs = Number(process.env.FBSD_BOOT_TIMEOUT_MS ?? 30000);
+const system = verified.system;	// the complete system's disk, or null
+const timeoutMs = Number(process.env.FBSD_BOOT_TIMEOUT_MS ?? (system ? 180000 : 30000));
+if (getArg(system ? "--data" : "--disk")) {
+	console.error(system ? "--data: the complete system has its own disk (--disk FILE)" : "--disk: only the bundle of the complete system has one");
+	process.exit(2);
+}
 
 const { Kernel } = await import("../js/core/kernel.ts");
 
@@ -958,7 +1027,7 @@ async function nodeNetwork(wispUrl) {
 	const routes = fetchRoutes(undefined, { [PKG_NAME]: pkgResponse });
 	const [pkgIp] = await routes.lookup(PKG_NAME);
 	const backend = tty.backend({
-		connect: (addr, ev) => addr.host === GATEWAY_HOST && addr.port === PKG_PORT
+		connect: (addr, ev) => !system && addr.host === GATEWAY_HOST && addr.port === PKG_PORT
 			? routes.connect({ host: pkgIp, port: PKG_PORT }, ev)
 			: out.connect(addr, ev),
 		lookup: (name) => out.lookup(name),
@@ -987,6 +1056,31 @@ async function nodeDataDisk(file) {
 	return opened;
 }
 
+/** The complete system's disk: FILE, made from the shipped one when missing, or that one with the changes in memory. */
+async function nodeSystemDisk(file) {
+	const shipped = path.join(BUNDLE_ROOT, system.file);
+	if (file) {
+		const [{ createImageFromKwsparse }, { FbsdFileDisk }] = await Promise.all([import("../js/node/disk.ts"), import("../js/fbsd/file-disk.mjs")]);
+		if (!existsSync(file)) {
+			await createImageFromKwsparse(path.resolve(file), readFileSync(shipped));
+			process.stderr.write(\`[host] made \${file} (from the bundle's disk)\\n\`);
+		}
+		const disk = new FbsdFileDisk(path.resolve(file));	// it remembers a write that failed
+		return { disk, name: file, release: () => disk.close() };
+	}
+	const [{ CowDisk }, { openSparseBase }, { readAt }] = await Promise.all([import("../js/core/block.ts"), import("../js/fbsd/sparse-base.mjs"), import("../js/node/disk.ts")]);
+	const fd = openSync(shipped, "r");
+	const base = await openSparseBase({
+		size: system.bytes,
+		read(off, len) {
+			const b = new Uint8Array(len);
+			if (readAt(fd, b, off) !== len) throw new Error(\`\${shipped} is cut off\`);
+			return b;
+		},
+	});
+	return { disk: new CowDisk(base), name: null, release: () => closeSync(fd) };
+}
+
 /** --input TEXT as console bytes, pauses and syncs: \\n Enter, ^C Ctrl-C, {N} N seconds, {sync}. */
 function inputSteps(text) {
 	const steps = [];
@@ -1010,7 +1104,8 @@ if (interactive) {
 	const timeoutS = getArg("--timeout") !== undefined ? Number(getArg("--timeout")) : null;
 	const { FullSync } = await import("../js/fbsd/full-sync.mjs");
 	const network = noNet ? null : await nodeNetwork(wispUrl);
-	const data = dataFile ? await nodeDataDisk(dataFile) : null;
+	const data = system ? await nodeSystemDisk(getArg("--disk") ?? null) : dataFile ? await nodeDataDisk(dataFile) : null;
+	const kept = system ? data.name : data?.disk ? "/data" : null;	// what must be saved before a quit
 	let steps = input !== null ? inputSteps(input) : null;
 	let seen = "";
 	const typeSteps = async () => {
@@ -1029,7 +1124,7 @@ if (interactive) {
 		module: mod,
 		memoryMiB: lp.memory_mib.tested_profile,
 		cmdline,
-		initrd: new Uint8Array(verified.initrdBytes),
+		initrd: system ? null : new Uint8Array(verified.initrdBytes),
 		cpus: lp.cpus,
 		jit: lp.jit,
 		net: network?.net,
@@ -1038,7 +1133,7 @@ if (interactive) {
 			process.stdout.write(chunk);
 			if (steps) {
 				seen = (seen + decoder.decode(chunk, { stream: true })).slice(-4096);
-				if (/Enter full pathname of shell or RETURN for \\/bin\\/sh:/.test(seen)) void typeSteps();
+				if (/Enter full pathname of shell or RETURN for \\/bin\\/sh:/.test(seen) || (system && /\\$ $/.test(seen))) void typeSteps();
 			}
 		},
 		log: (msg) => process.stderr.write(\`[host] \${msg}\\n\`),
@@ -1064,7 +1159,7 @@ if (interactive) {
 		}
 		quitting = true;
 		unsaved = "stopped before the save ended";
-		if (data?.disk) process.stderr.write("\\n[host] saving /data\\n");
+		if (kept) process.stderr.write(\`\\n[host] saving \${kept}\\n\`);
 		void sync.run({ timeout: 5000 }).then((r) => {
 			if (!forced) unsaved = r.ok ? null : r.reason;
 			kernel.stop({ reason });
@@ -1109,10 +1204,10 @@ if (interactive) {
 		network?.net.close?.();
 		data?.release();
 	}
-	// A guest that halted itself has unmounted /data, also when a quit was waiting;
+	// A guest that halted itself has unmounted its disk, also when a quit was waiting;
 	// its status does not tell of a write that failed, which the disk remembers.
-	const lost = data?.disk ? (data.disk.failure?.message ?? (res.kind === "halt" ? null : unsaved)) : null;
-	if (lost) process.stderr.write(\`\\n[host] /data: not everything may be saved (\${lost})\\n\`);
+	const lost = kept ? (data.disk.failure?.message ?? (res.kind === "halt" ? null : unsaved)) : null;
+	if (lost) process.stderr.write(\`\\n[host] \${kept}: not everything may be saved (\${lost})\\n\`);
 	process.stderr.write(\`\\n[release-candidate-node] exited: kind=\${res.kind} code=\${res.code} reason=\${res.reason}\\n\`);
 	process.exit(res.kind === "halt" && res.code === 0 && !lost ? 0 : 1);
 }
@@ -1127,13 +1222,17 @@ const smokeCmd = [
 	"(echo PIPE_A; echo PIPE_B) | (read x; read y; printf \\"PIPE_OK=%s+%s\\\\n\\" \\"$x\\" \\"$y\\")",
 	"printf \\"UNAME_S=%s\\\\nUNAME_M=%s\\\\n\\" \\"$(/usr/bin/uname -s)\\" \\"$(/usr/bin/uname -m)\\"",
 ].join("; ") + "\\n";
-const poweroffCmd = 'trap "" TERM; kill -TERM -1; wait; kill -USR2 1\\n';
+const poweroffCmd = system ? "su root -c 'shutdown -p now'\\n" : 'trap "" TERM; kill -TERM -1; wait; kill -USR2 1\\n';
+const prompt = system ? /\\$ $/ : /(?:^|\\n)# (?=$|\\r|\\n|\\[)/;
+if (system) sentNewline = true;	// it logs its user in by itself
+const smokeDisk = system ? await nodeSystemDisk(null) : null;
 
 const kernel = new Kernel({
 	module: mod,
 	memoryMiB: lp.memory_mib.tested_profile,
 	cmdline,
-	initrd: new Uint8Array(verified.initrdBytes),
+	initrd: system ? null : new Uint8Array(verified.initrdBytes),
+	disks: smokeDisk ? [smokeDisk.disk] : undefined,
 	cpus: lp.cpus,
 	jit: lp.jit,
 	write: (chunk) => {
@@ -1142,7 +1241,7 @@ const kernel = new Kernel({
 		if (!sentNewline && /Enter full pathname of shell or RETURN for \\/bin\\/sh:/.test(consoleText)) {
 			sentNewline = true;
 			setTimeout(() => kernel.sendInput(encoder.encode("\\n")), 50);
-		} else if (sentNewline && !sentCmds && /(?:^|\\n)# (?=$|\\r|\\n|\\[)/.test(consoleText)) {
+		} else if (sentNewline && !sentCmds && prompt.test(consoleText)) {
 			sentCmds = true;
 			setTimeout(() => kernel.sendInput(encoder.encode(smokeCmd)), 50);
 		} else if (sentCmds && !sentPoweroff && /^UNAME_M=arm64\\r?$/m.test(consoleText)) {
@@ -1165,9 +1264,9 @@ const elapsedMs = Math.round(tEnd - t0);
 const shutdownMs = tPoweroff !== null ? Math.round(tEnd - tPoweroff) : null;
 
 const checks = {
-	closure_exact_mit_only: verified.closure.exact_mit_spdx_only === true && verified.closure.file_count === 44,
+	closure_exact_mit_only: verified.closure.exact_mit_spdx_only === true && verified.closure.file_count === bundleHost(BUNDLE_ROOT).files.length,
 	banner_present: /FreeBSD 16\\.0-CURRENT UNKERNEL_SLICE arm64/.test(consoleText),
-	tarfs_root_mounted: /Trying to mount root from tarfs:\\/dev\\/md0/.test(consoleText),
+	...(system ? { ufs_root_mounted: /Trying to mount root from ufs:\\/dev\\/wd0/.test(consoleText) } : { tarfs_root_mounted: /Trying to mount root from tarfs:\\/dev\\/md0/.test(consoleText) }),
 	sh_trap_kill_sigusr1_ok: /^TRAP_USR1_OK\\r?$/m.test(consoleText),
 	forked_pipeline_ok: /^PIPE_OK=PIPE_A\\+PIPE_B\\r?$/m.test(consoleText),
 	uname_s_freebsd: /^UNAME_S=FreeBSD\\r?$/m.test(consoleText),
@@ -1181,7 +1280,7 @@ const report = {
 	runner: "release-candidate-standalone-node",
 	bundle_root: BUNDLE_ROOT,
 	wasm_sha256: verified.wasmSha256,
-	initrd_sha256: verified.initrdSha256,
+	...(system ? { system_disk_sha256: system.sha256 } : { initrd_sha256: verified.initrdSha256 }),
 	elapsed_ms: elapsedMs,
 	shutdown_ms: shutdownMs,
 	exit: { code: exitResult.code, kind: exitResult.kind, reason: exitResult.reason },
@@ -1199,14 +1298,15 @@ if (!passed) process.exit(1);
 // Self-contained browser server for the isolated FreeBSD/Wasm release-candidate bundle.
 
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { createReadStream, existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { createServer } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 
-import { AUDITED_JS_CORE_FILES, resolveAuditedJsFile } from "./host_allowlist.mjs";
+import { bundleHost, resolveAuditedJsFile } from "./host_allowlist.mjs";
+import { distroReply } from "./range.ts";
 import { verifySelfContainedBundle } from "./verify_bundle.mjs";
 import { attachWispRelay } from "./wisp_relay.mjs";
 
@@ -1268,8 +1368,11 @@ function compressBuffer(rawBuf, enc) {
 // wisp: the guest network's relay at /wisp/ (wisp_relay.mjs), on unless false;
 // an object is passed to attachWispRelay (a test's testHostMap). The guest's
 // CA bundle is the interactive root's own (/usr/share/certs/cert.pem).
+// The complete system's disk (system/) is sent by ranges as unkernel's server sends a
+// distro image (range.ts, its web/server/range.ts), and never read whole.
 export function createBundleServer({ bundleRoot = BUNDLE_ROOT, cmdline = null, onRequest = null, compression = true, wisp = true } = {}) {
 	const verified = verifySelfContainedBundle(bundleRoot);
+	const host = bundleHost(bundleRoot), system = verified.system;
 	const lp = verified.hostContract.launch_parameters;
 	const resolvedCmdline = cmdline ?? lp.cmdline;
 	const nshRoot = realpathSync(path.join(bundleRoot, "nsh"));
@@ -1284,9 +1387,9 @@ export function createBundleServer({ bundleRoot = BUNDLE_ROOT, cmdline = null, o
 		policy: verified.manifest.policy,
 		release_compliance_gate: verified.manifest.release_compliance_gate,
 		cmdline: resolvedCmdline,
-		memoryMiB: lp.memory_mib.tested_profile,
+		...(system ? {} : { memoryMiB: lp.memory_mib.tested_profile }),	// the page chooses for the system
 		kernel: { file: "/kernel32.wasm", bytes: verified.wasmBytes.length, sha256: verified.wasmSha256 },
-		initrd: { file: "/initrd.tar", bytes: verified.initrdBytes.length, sha256: verified.initrdSha256 },
+		...(system ? { system: { file: "/" + system.file } } : { initrd: { file: "/initrd.tar", bytes: verified.initrdBytes.length, sha256: verified.initrdSha256 } }),
 		...(dataDiskBuf ? { dataDisk: { file: "/disk/kwdata-ufs.img.gz", bytes: dataDiskBuf.length, sha256: createHash("sha256").update(dataDiskBuf).digest("hex") } } : {}),
 	}));
 	const compressedCache = new Map();
@@ -1318,12 +1421,12 @@ export function createBundleServer({ bundleRoot = BUNDLE_ROOT, cmdline = null, o
 
 	// Precompress large immutable artifacts (kernel32.wasm & initrd.tar) before listen()
 	// so the first HTTP request never pays synchronous Brotli/gzip compression latency.
-	// Pre-strip and precompress all 43 allowlisted MIT host modules before listen()
+	// Pre-strip and precompress all allowlisted MIT host modules before listen()
 	// (keeps resolveAuditedJsFile lstat/realpath checks both at startup and per request).
 	const strippedJsCache = new Map();
-	for (const rel of AUDITED_JS_CORE_FILES) {
+	for (const rel of host.files) {
 		const urlPath = "/js/" + rel;
-		const resolved = resolveAuditedJsFile(bundleRoot, urlPath);
+		const resolved = resolveAuditedJsFile(bundleRoot, urlPath, host);
 		if (!resolved) throw new Error(\`Missing allowlisted js/core file at startup: \${urlPath}\`);
 		const strippedBuf = Buffer.from(stripTypeScriptTypes(resolved.source, { mode: "strip" }), "utf8");
 		strippedJsCache.set(urlPath, strippedBuf);
@@ -1337,7 +1440,7 @@ export function createBundleServer({ bundleRoot = BUNDLE_ROOT, cmdline = null, o
 	if (compression) {
 		for (const enc of ["br", "gzip"]) {
 			getCachedCompressed("/kernel32.wasm", verified.wasmBytes, enc);
-			getCachedCompressed("/initrd.tar", verified.initrdBytes, enc);
+			if (!system) getCachedCompressed("/initrd.tar", verified.initrdBytes, enc);
 		}
 	}
 
@@ -1408,9 +1511,17 @@ export function createBundleServer({ bundleRoot = BUNDLE_ROOT, cmdline = null, o
 		}
 		if (p === "/candidate-boot.json") return finishCompressible(p, bootJsonBuf, "application/json; charset=utf-8");
 		if (p === "/kernel32.wasm") return finishCompressible(p, verified.wasmBytes, "application/wasm");
-		if (p === "/initrd.tar") return finishCompressible(p, verified.initrdBytes, "application/octet-stream");
+		if (system && p === "/" + system.file) {
+			// It answers for the suffixes of whole images only.
+			const r = distroReply(path.join(bundleRoot, system.file), path.posix.basename(p, ".kwsparse") + ".ufs", req.method, (h) => req.headers[h]);
+			res.writeHead(r.status, r.headers);
+			if (onRequest) onRequest({ path: p, status: r.status, contentEncoding: "identity", wireBytes: typeof r.body === "object" ? r.body.end - r.body.start + 1 : 0 });
+			if (typeof r.body !== "object") return void res.end(r.body);
+			return void createReadStream(r.body.file, { start: r.body.start, end: r.body.end }).on("error", () => res.destroy()).pipe(res);
+		}
+		if (!system && p === "/initrd.tar") return finishCompressible(p, verified.initrdBytes, "application/octet-stream");
 		if (p.startsWith("/js/")) {
-			const resolved = resolveAuditedJsFile(bundleRoot, p);
+			const resolved = resolveAuditedJsFile(bundleRoot, p, host);
 			if (!resolved) return finishRaw(403, "Forbidden (outside audited MIT js/core allowlist)");
 			const stripped = strippedJsCache.get(p) ?? Buffer.from(stripTypeScriptTypes(resolved.source, { mode: "strip" }), "utf8");
 			return finishCompressible(p, stripped, "application/javascript; charset=utf-8");
@@ -1468,7 +1579,7 @@ if (isMain) {
 	const port = idx > 0 ? Number(process.argv[idx + 1]) : 8732;
 	const { server, verified } = createBundleServer({ wisp: process.argv.includes("--no-net") ? false : { log: (m) => console.log(m) } });
 	server.listen(port, "127.0.0.1", () => {
-		console.log(\`[release-candidate] serving http://127.0.0.1:\${port}/nsh/ (kernel=\${verified.wasmSha256.slice(0, 12)} initrd=\${verified.initrdSha256.slice(0, 12)})\`);
+		console.log(\`[release-candidate] serving http://127.0.0.1:\${port}/nsh/ (kernel=\${verified.wasmSha256.slice(0, 12)} \${verified.system ? \`system=\${verified.system.sha256.slice(0, 12)}\` : \`initrd=\${verified.initrdSha256.slice(0, 12)}\`})\`);
 	});
 }
 `);
@@ -1479,7 +1590,7 @@ if (isMain) {
 // Self-contained Headless Chromium CDP smoke for the isolated release-candidate bundle.
 
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1488,12 +1599,13 @@ import { createBundleServer } from "./serve_browser.mjs";
 
 const BUNDLE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const chromeBin = process.env.CHROME_BIN || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const timeoutMs = Number(process.env.FBSD_NSH_TIMEOUT_MS ?? 45000);
+const system = existsSync(path.join(BUNDLE_ROOT, "system"));
+const timeoutMs = Number(process.env.FBSD_NSH_TIMEOUT_MS ?? (system ? 180000 : 45000));
 
 const httpRequests = [];
 const { server, verified } = createBundleServer({
 	bundleRoot: BUNDLE_ROOT,
-	cmdline: "-s vfs.root.mountfrom=tarfs:/dev/md0",
+	cmdline: system ? null : "-s vfs.root.mountfrom=tarfs:/dev/md0",
 	onRequest: (rec) => httpRequests.push(rec),
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -1585,14 +1697,17 @@ try {
 		await pageCdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
 		await pageCdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
 	};
-	await waitUntil("init prompt", async () => /Enter full pathname of shell or RETURN for \\/bin\\/sh:/.test(await evalVal("document.body ? document.body.innerText : ''")));
-	await new Promise((r) => setTimeout(r, 150));
-	await sendEnter();
-	await waitUntil("sh prompt", async () => /^#\\s*$/m.test(await evalVal("document.body ? document.body.innerText : ''")));
+	if (system) await waitUntil("the user's prompt", async () => /user@freebsd:~ \\$/.test(await evalVal("document.body ? document.body.innerText : ''")));
+	else {
+		await waitUntil("init prompt", async () => /Enter full pathname of shell or RETURN for \\/bin\\/sh:/.test(await evalVal("document.body ? document.body.innerText : ''")));
+		await new Promise((r) => setTimeout(r, 150));
+		await sendEnter();
+		await waitUntil("sh prompt", async () => /^#\\s*$/m.test(await evalVal("document.body ? document.body.innerText : ''")));
+	}
 	await pageCdp.send("Input.insertText", { text: "printf \\"UNAME_S=%s\\\\nUNAME_M=%s\\\\n\\" \\"$(/usr/bin/uname -s)\\" \\"$(/usr/bin/uname -m)\\"" });
 	await sendEnter();
 	await waitUntil("UNAME_M=arm64", async () => /^UNAME_M=arm64$/m.test(await evalVal("document.body ? document.body.innerText : ''")));
-	await pageCdp.send("Input.insertText", { text: 'trap "" TERM; kill -TERM -1; wait; kill -USR2 1' });
+	await pageCdp.send("Input.insertText", { text: system ? "su root -c 'shutdown -p now'" : 'trap "" TERM; kill -TERM -1; wait; kill -USR2 1' });
 	const tPoweroff = performance.now();
 	await sendEnter();
 	const finalDom = await waitUntil("exited: halt (code 0)", async () => {
@@ -1620,7 +1735,7 @@ try {
 		runner: "release-candidate-standalone-browser",
 		bundle_root: BUNDLE_ROOT,
 		wasm_sha256: verified.wasmSha256,
-		initrd_sha256: verified.initrdSha256,
+		...(system ? { system_disk_sha256: verified.system.sha256 } : { initrd_sha256: verified.initrdSha256 }),
 		elapsed_ms: elapsedMs,
 		shutdown_ms: shutdownMs,
 		http_request_count: httpRequests.length,
@@ -1647,7 +1762,7 @@ try {
 	const readmeProfileLabel = isInteractiveRoot
 		? "interactive terminal/vi FreeBSD/Wasm candidate"
 		: "minimal static quick-shell FreeBSD/Wasm candidate";
-	const readmeRootDesc = isInteractiveRoot
+	const readmeRootDesc = systemDir ? null : isInteractiveRoot
 		? `interactive bootstrap static root \`${verified.initrdSha256.slice(0, 8)}…\` (init, sh, uname, reboot, reroot_seed, stty, nvi, mount, termcap.db) with ${bundledRootNoticeCount} verbatim`
 		: `stock bootstrap static root \`${verified.initrdSha256.slice(0, 8)}…\` with ${bundledRootNoticeCount} verbatim`;
 	const readmeFollowups = isInteractiveRoot
@@ -1673,7 +1788,46 @@ try {
 > Do NOT treat this bundle as release-approved until \`release_approved: true\`
 > in \`gates/aggregate_gate_report.json\`.`;
 
-	writeFileSync(path.join(stageDir, "README.md"), `<!-- SPDX-License-Identifier: MIT -->
+	writeFileSync(path.join(stageDir, "README.md"), systemDir ? `<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (C) 2026 Almanack LLC -->
+
+# FreeBSD on Wasm: the complete system
+
+A release candidate: \`gates/aggregate_gate_report.json\` has the verdict of the
+release gate, and nothing else has.
+
+FreeBSD 15.2 for arm64, built from source, on the FreeBSD/Wasm kernel. It starts
+into multi-user mode and logs its user in on the console. \`su\` needs no
+password; \`pkg install\` takes packages from FreeBSD's repository.
+
+\`\`\`sh
+node bin/serve_browser.mjs --port 8732                # then open http://127.0.0.1:8732/nsh/ in Chrome
+node bin/run_node.mjs --interactive --disk my.img     # on this terminal; my.img is made if missing
+node bin/run_node.mjs                                 # smoke test in Node
+node bin/smoke_browser.mjs                            # smoke test in headless Chrome
+\`\`\`
+
+It needs Node 24, or Chrome (WebAssembly JSPI). It is tested with ${hostContractDoc.launch_parameters.memory_mib.tested_profile} MiB of guest memory;
+the page chooses by the machine, and takes less where that is refused.
+
+| Host | Network | What the guest writes |
+| --- | --- | --- |
+| The page | on (Wisp relay at \`/wisp/\`; \`?net=0\` or \`serve_browser.mjs --no-net\`: off) | kept in this browser (IndexedDB); one tab at a time |
+| \`run_node.mjs --interactive\` | on (this machine's sockets, or \`--net-wisp URL\`; \`--no-net\`: off) | in \`--disk FILE\`, in place, else in memory |
+| \`run_node.mjs\` | off | in memory |
+
+Do not run two at a time on one FILE. Halt with \`su root -c "shutdown -p now"\`.
+
+## Contents
+
+- \`kernel32.wasm\`: the kernel (\`${verified.wasmSha256}\`)
+- \`${systemRel}\`: the system's disk, ${rootDisk.logical_bytes / 2 ** 30} GiB of UFS2 without its empty blocks (\`${rootDisk.sha256}\`); \`host_contract.json\` describes the format
+- \`manifest.json\`, \`PIN.json\`, \`host_contract.json\`: hashes, pinned sources, and the interface a host must have
+- \`js/\` (${host.files.length} files, MIT) and \`bin/\`: the hosts
+- \`nsh/\`: the page (NSH ${pin.nsh_web.version})
+- \`LICENSES/\`, \`NOTICES.txt\`, \`sbom/\`: licenses and notices; \`LICENSES/system-notices.txt\` has the system's
+- \`distribution_allowlist.json\`, \`gates/aggregate_gate_report.json\`: every file with its hash, and the gate's report
+` : `<!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (C) 2026 Almanack LLC -->
 
 # FreeBSD/Wasm Release-Candidate Bundle
@@ -1734,11 +1888,14 @@ node bin/smoke_browser.mjs
 		allowedLicenses: new Set([...ALLOWED_SPDX_LICENSES, ...parsedKernelTsvForSbom.activeScopedTokens]),
 	});
 
-	if (!rootClosureDir || !existsSync(path.join(rootClosureDir, "summary.json"))) {
+	// The complete system's expression, from the inventory's tables.
+	const systemLic = systemDir ? systemLicenses(systemInventoryDir) : null;
+	const systemSpdx = systemLic ? deriveCanonicalSpdxFromReportLicenses([systemLic.licenses], { allowedLicenses: systemLic.allowed, scopedCopyleft: systemLic.copyleft }) : null;
+	if (!systemDir && (!rootClosureDir || !existsSync(path.join(rootClosureDir, "summary.json")))) {
 		throw new Error(`Exact SBOM derivation requires hash-bound root closure summary.json in ${rootClosureDir}`);
 	}
-	const rsumForSbom = JSON.parse(readFileSync(path.join(rootClosureDir, "summary.json"), "utf8"));
-	if (rsumForSbom["root-tar"]?.sha256 !== verified.initrdSha256) {
+	const rsumForSbom = systemDir ? { "root-tar": { files: {} } } : JSON.parse(readFileSync(path.join(rootClosureDir, "summary.json"), "utf8"));
+	if (!systemDir && rsumForSbom["root-tar"]?.sha256 !== verified.initrdSha256) {
 		throw new Error(`Root closure summary root-tar sha256 (${rsumForSbom["root-tar"]?.sha256}) != ${verified.initrdSha256}`);
 	}
 	const rootTarEntries = Object.values(rsumForSbom["root-tar"].files ?? {});
@@ -1753,7 +1910,7 @@ node bin/smoke_browser.mjs
 		return rsumForSbom[p].licenses;
 	});
 	// Parse root notices.tsv to enforce path-scoped allowlist AND include `kind: "data"` licenses.
-	const parsedRootTsvForSbom = parseRootNoticesTsv(path.join(rootClosureDir, "notices.tsv"));
+	const parsedRootTsvForSbom = systemDir ? { activeScopedTokens: systemLic.allowed } : parseRootNoticesTsv(path.join(rootClosureDir, "notices.tsv"));
 	const rootDataEntries = rootTarEntries.filter((v) => v && typeof v === "object" && v.kind === "data");
 	for (const de of rootDataEntries) {
 		const dn = parsedRootTsvForSbom.dataLicensesBySource.get(de.source);
@@ -1764,7 +1921,7 @@ node bin/smoke_browser.mjs
 	if (rootTarEntries.some((v) => v && typeof v === "object" && v.kind === "generated")) {
 		for (const dn of parsedRootTsvForSbom.dataLicensesBySource.values()) rootLicenseMaps.push({ [dn.license]: 1 });
 	}
-	const rootCopyleft = rootScopedCopyleft({
+	const rootCopyleft = systemDir ? systemLic.copyleft : rootScopedCopyleft({
 		activeScopedTokens: parsedRootTsvForSbom.activeScopedTokens,
 		rootTarFiles: rsumForSbom["root-tar"].files,
 		initrdSha: sha256Hex(readFileSync(initrdPath)),
@@ -1777,7 +1934,7 @@ node bin/smoke_browser.mjs
 		}
 		rootLicenseMaps.push({ [re.license.trim()]: 1 });
 	}
-	const rootSpdxDerived = deriveCanonicalSpdxFromReportLicenses(rootLicenseMaps, {
+	const rootSpdxDerived = systemSpdx ?? deriveCanonicalSpdxFromReportLicenses(rootLicenseMaps, {
 		scopedCopyleft: rootCopyleft,
 		allowedLicenses: new Set([...ALLOWED_SPDX_LICENSES, ...parsedRootTsvForSbom.activeScopedTokens]),
 	});
@@ -1827,6 +1984,9 @@ node bin/smoke_browser.mjs
 	function classifyFile(rel) {
 		if (rel === "kernel32.wasm") return { component: "freebsd-wasm-kernel", license: kernelSpdxDerived.spdx_expression };
 		if (rel === "initrd.tar") return { component: "freebsd-15.2-stock-root", license: rootSpdxDerived.spdx_expression };
+		if (rel === systemRel) return { component: "freebsd-15.2-system", license: rootSpdxDerived.spdx_expression };
+		if (rel === "LICENSES/system-notices.txt") return { component: "bundled-licenses-and-notices", license: rootSpdxDerived.spdx_expression };
+		if (systemDir && rel.startsWith("js/")) return { component: "unkernel-js-core-host", license: "MIT" };
 		if (rel.startsWith("js/core/") || rel === "js/node/net.ts" || rel === "js/fbsd/tty-host.mjs" || rel === "js/fbsd/idb-disk.mjs" || rel === "js/fbsd/file-disk.mjs" || rel === "js/fbsd/full-sync.mjs") return { component: "unkernel-js-core-host", license: "MIT" };
 		if (rel.startsWith("nsh/")) {
 			const sub = rel.slice("nsh/".length);
@@ -1855,14 +2015,15 @@ node bin/smoke_browser.mjs
 		return { component: "release-bundle-runtime", license: "MIT" };
 	}
 
-	const allowlistFiles = [];
+	const allowlistFiles = [], sha1Of = new Map();
 	for (const rel of stagedWalk.files) {
-		const buf = readFileSync(path.join(stageDir, rel));
+		const { bytes, sha256, sha1 } = hashFile(path.join(stageDir, rel));
 		const meta = classifyFile(rel);
+		sha1Of.set(rel, sha1);
 		allowlistFiles.push({
 			path: rel,
-			bytes: buf.length,
-			sha256: sha256Hex(buf),
+			bytes,
+			sha256,
 			component: meta.component,
 			license_declared: meta.license,
 		});
@@ -1880,13 +2041,17 @@ node bin/smoke_browser.mjs
 	const createdIso = new Date(pin.reproducible.source_date_epoch * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
 	const sanitizeId = (s) => s.replace(/[^A-Za-z0-9.-]/g, "-");
 
-	function extractFileCopyright(rel, buf, meta) {
+	function extractFileCopyright(rel, meta) {
 		if (rel === "kernel32.wasm") {
 			return "Copyright (c) 1992-2026 The FreeBSD Project; Copyright (c) 1979-1994 The Regents of the University of California; Copyright (c) 2014 Andrew Turner; Copyright (c) 2026 Stanislav Sedov; Copyright (c) 2026 Almanack LLC; ryo-rm/armuser contributors (see NOTICES.txt)";
 		}
 		if (rel === "initrd.tar") {
 			return "Copyright (c) 1992-2026 The FreeBSD Project; Copyright (c) 1979-1994 The Regents of the University of California; Copyright (c) 2026 Almanack LLC (see LICENSES/FREEBSD-15.2-COPYRIGHT.txt)";
 		}
+		if (rel === systemRel) {
+			return "Copyright (c) 1992-2026 The FreeBSD Project; Copyright (c) 1979-1994 The Regents of the University of California; and others (see LICENSES/system-notices.txt)";
+		}
+		if (rel === "LICENSES/system-notices.txt") return "See LICENSES/system-notices.txt (the notices of the system's disk)";
 		if (rel === "disk/kwdata-ufs.img.gz") {
 			return "Copyright (C) 2026 Almanack LLC (an empty UFS2 file system made by makefs from freebsd/root/datadisk.spec)";
 		}
@@ -1898,6 +2063,7 @@ node bin/smoke_browser.mjs
 				? "See LICENSES/NSH-LICENSE-APACHE.txt and nsh/browser.51da39d2f0/LICENSES.txt"
 				: "See NOTICES.txt";
 		}
+		const buf = readFileSync(path.join(stageDir, rel));
 		const head = buf.subarray(0, Math.min(buf.length, 4096)).toString("utf8");
 		const hits = [];
 		for (const line of head.split(/\r?\n/)) {
@@ -1919,8 +2085,7 @@ node bin/smoke_browser.mjs
 
 	const fileSha1s = [];
 	const spdxFiles = allowlistFiles.map((f, idx) => {
-		const buf = readFileSync(path.join(stageDir, f.path));
-		const sha1 = createHash("sha1").update(buf).digest("hex");
+		const sha1 = sha1Of.get(f.path);
 		fileSha1s.push(sha1);
 		return {
 			fileName: `./${f.path}`,
@@ -1931,7 +2096,7 @@ node bin/smoke_browser.mjs
 			],
 			licenseConcluded: f.license_declared,
 			licenseInfoInFiles: [f.license_declared],
-			copyrightText: extractFileCopyright(f.path, buf, { component: f.component }),
+			copyrightText: extractFileCopyright(f.path, { component: f.component }),
 			comment: `component=${f.component} bytes=${f.bytes}`,
 		};
 	});
@@ -1975,7 +2140,18 @@ node bin/smoke_browser.mjs
 			licenseDeclared: "MIT",
 			copyrightText: "See LICENSES/ARMUSER-LICENSE.txt and LICENSES/ARMUSER-THIRD-PARTY-NOTICES.txt",
 		},
-		{
+		systemDir ? {
+			name: "freebsd-15.2-system",
+			SPDXID: "SPDXRef-Package-RootFS",
+			versionInfo: "15.2-RELEASE-arm64",
+			downloadLocation: "https://github.com/freebsd/freebsd-src.git",
+			filesAnalyzed: false,
+			checksums: [{ algorithm: "SHA256", checksumValue: rootDisk.sha256 }],
+			licenseConcluded: rootSpdxDerived.spdx_expression,
+			licenseDeclared: rootSpdxDerived.spdx_expression,
+			copyrightText: "Copyright (c) 1992-2026 The FreeBSD Project; and others, see LICENSES/system-notices.txt",
+			comment: `Derived from the tables of freebsd/system/inventory.py (${rootSpdxDerived.raw_grant_count} distinct grant expressions, 0 problems), whose summary.json PIN.json system.inventory_summary_sha256 names.`,
+		} : {
 			name: "freebsd-15.2-stock-root",
 			SPDXID: "SPDXRef-Package-RootFS",
 			versionInfo: "15.2-RELEASE-static-arm64",
@@ -2002,7 +2178,7 @@ node bin/smoke_browser.mjs
 		{
 			name: "unkernel-js-core-host",
 			SPDXID: "SPDXRef-Package-HostSDK",
-			versionInfo: "44-file-mit-closure",
+			versionInfo: `${host.files.length}-file-mit-closure`,
 			downloadLocation: "NOASSERTION",
 			filesAnalyzed: false,
 			licenseConcluded: "MIT",
@@ -2048,13 +2224,13 @@ node bin/smoke_browser.mjs
 		dataLicense: "CC0-1.0",
 		SPDXID: "SPDXRef-DOCUMENT",
 		name: "freebsd-wasm-release-candidate",
-		documentNamespace: `https://almanack.local/spdx/freebsd-wasm-rc-${verified.wasmSha256.slice(0, 16)}-${verified.initrdSha256.slice(0, 16)}`,
+		documentNamespace: `https://almanack.local/spdx/freebsd-wasm-rc-${verified.wasmSha256.slice(0, 16)}-${(rootDisk?.sha256 ?? verified.initrdSha256).slice(0, 16)}`,
 		creationInfo: {
 			created: createdIso,
 			creators: ["Tool: al-kernel-build_release_candidate.mjs"],
 			licenseListVersion: "3.24",
 		},
-		hasExtractedLicensingInfos: [
+		hasExtractedLicensingInfos: systemDir ? systemLicenseInfos(systemInventoryDir) : [
 			{
 				licenseId: "LicenseRef-BSD-4.3TAHOE",
 				name: "BSD 4.3 Tahoe License (FreeBSD)",
@@ -2105,7 +2281,15 @@ node bin/smoke_browser.mjs
 				hashes: [{ alg: "SHA-256", content: pin.armuser.tarball_sha256 }],
 				licenses: [{ license: { id: "MIT" } }],
 			},
-			{
+			systemDir ? {
+				type: "operating-system",
+				"bom-ref": "comp:freebsd-15.2-system",
+				name: "freebsd-15.2-system",
+				version: "15.2-RELEASE-arm64",
+				hashes: [{ alg: "SHA-256", content: rootDisk.sha256 }],
+				licenses: [{ expression: rootSpdxDerived.spdx_expression }],
+				properties: [{ name: "system_inventory", value: "0 problems" }],
+			} : {
 				type: "operating-system",
 				"bom-ref": "comp:freebsd-15.2-stock-root",
 				name: "freebsd-15.2-stock-root",
@@ -2127,7 +2311,7 @@ node bin/smoke_browser.mjs
 				type: "library",
 				"bom-ref": "comp:unkernel-js-core-host",
 				name: "unkernel-js-core-host",
-				version: "44-file-mit-closure",
+				version: `${host.files.length}-file-mit-closure`,
 				licenses: [{ license: { id: "MIT" } }],
 			},
 			{
@@ -2163,12 +2347,13 @@ node bin/smoke_browser.mjs
 		kernelGateDir,
 		kernelDerivationDir,
 		rootClosureDir,
+		systemInventoryDir,
 		nshGateDir,
 		pkgsetClosureDir: pkgsetDir ? path.join(pkgsetDir, "closure") : null,
 	});
 	// The shipped report does not say where it was made: bundle_dir is ".", and the
 	// reports' paths are relative to the directory that holds them all.
-	const reportDirs = [kernelGateDir, kernelDerivationDir, rootClosureDir, nshGateDir].map((d) => path.resolve(d).split(path.sep));
+	const reportDirs = [kernelGateDir, kernelDerivationDir, rootClosureDir ?? systemInventoryDir, nshGateDir].map((d) => path.resolve(d).split(path.sep));
 	let common = 0;
 	while (reportDirs.every((d) => common < d.length - 1 && d[common] === reportDirs[0][common])) common++;
 	const base = reportDirs[0].slice(0, common).join(path.sep) || path.sep;
@@ -2197,7 +2382,7 @@ node bin/smoke_browser.mjs
 		distribution_file_count: allowlistFiles.length,
 		host_closure_files: hostClosure.file_count,
 		kernel32_sha256: verified.wasmSha256,
-		initrd_sha256: verified.initrdSha256,
+		...(rootDisk ? { system_disk_sha256: rootDisk.sha256 } : { initrd_sha256: verified.initrdSha256 }),
 		nsh_tree_sha256: gateReport.nsh_tree_sha256,
 		release_approved: gateReport.release_approved,
 		release_compliance_gate: gateReport.release_compliance_gate,

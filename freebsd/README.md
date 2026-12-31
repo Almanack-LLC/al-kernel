@@ -7,10 +7,12 @@
 The candidate boots an actual FreeBSD kernel and a native FreeBSD/arm64
 userland in Node and Chromium. [SUPPORT.md](SUPPORT.md) lists what works, where it
 was tested and what is missing. The root is a read-only
-`tarfs:/dev/md0` image supplied as an initrd. The browser console uses NSH.
+`tarfs:/dev/md0` image supplied as an initrd, or, in the bundle of the complete
+system ([system/](system/build.sh)), a UFS2 disk. The browser console uses NSH.
 [release.sh](release.sh) builds both bundles (kernel, roots, NSH page) from
 pinned inputs, runs their license gates and tests them; its header lists the
-steps. [check.sh](check.sh) runs the checks that need only a clone. The
+steps. The complete system has steps of its own there, and is not released: they stop
+until PIN.json names it. [check.sh](check.sh) runs the checks that need only a clone. The
 repository's release workflow (`.github/workflows/release.yml`)
 publishes the Linux version only. The parts are described in the
 [kernel report](kernel/REPORT.md#standard-candidate-entry-commands--scope)

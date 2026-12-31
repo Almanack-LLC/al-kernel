@@ -8,7 +8,7 @@
 // Consumes independent component gate reports ONLY when cryptographic hashes match:
 //   1. Bundle hygiene & explicit distribution allowlist (no symlinks, no unlisted
 //      files, no PLAN.md / legacy GPL / dev-control / el0-test / omitted NSH assets)
-//   2. Host exact-MIT 44-file static closure + Wasm 26-import / 5-export policy
+//   2. Host exact-MIT static closure (host_allowlist.mjs) + Wasm 26-import / 5-export policy
 //   3. Complete bundled verbatim LICENSES/ texts and NOTICES.txt
 //   4. SPDX 2.3 + CycloneDX 1.5 SBOM completeness, exact SHA-256, zero GPL/unknown,
 //      AND exact match against dynamically derived component SPDX grant expressions
@@ -21,7 +21,10 @@
 //      full ustar archive audit (no symlinks, no duplicate entry names, no escaping
 //      paths, every hardlink targeting an existing verified regular file), 1:1 program
 //      path + SHA-256 hash match, zero vetoes/unresolved/problems across every shipped
-//      binary plus embedded reroot_seed, and root closure report artifact digests
+//      binary plus embedded reroot_seed, and root closure report artifact digests.
+//      A bundle of the complete system has system/ instead of initrd.tar: its disk
+//      and the report of freebsd/system/inventory.py on it, both pinned in PIN.json
+//      system, every license of the report's tables, and its notices byte for byte
 //   7. Independent NSH 0.9.0 Closure Gate (nshclosure.py summary.json + files.tsv
 //      + vetoes.txt) bound strictly to PIN.json runtime sha256 AND every shipped
 //      nsh/ file hash + origin/license attribution (rejecting unresolved/vetoed status
@@ -38,12 +41,12 @@
 //   1  Otherwise (fail-closed).
 
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 
-import { AUDITED_JS_CORE_FILES, auditNodeHostClosure } from "./host_allowlist.mjs";
+import { auditNodeHostClosure, bundleHost } from "./host_allowlist.mjs";
 import { verifyHostContractAgainstArtifacts } from "./host_contract.mjs";
 import { parseSpdxExpression, validateSbomDocuments } from "./sbom_schema_validate.mjs";
 import {
@@ -120,6 +123,17 @@ function withoutLicenseToken(expr, lic) {
 }
 
 /** True if `s` names a copyleft license other than `allowed` (a SCOPED_COPYLEFT license or null). */
+/** `list` by `key`. Two entries of one key are an error: only one of them would be looked at. */
+function byKey(list, key, what, errors) {
+	const map = new Map();
+	for (const x of list ?? []) {
+		const k = key(x);
+		if (map.has(k)) errors.push(`${what} is there twice: ${k}`);
+		map.set(k, x);
+	}
+	return map;
+}
+
 function copyleftIn(s, allowed = null) {
 	return GPL_FAMILY_RE.test(allowed ? withoutLicenseToken(String(s), allowed) : String(s));
 }
@@ -241,6 +255,21 @@ function collectUsedScopedTokens(expr, scopedTokens, outSet) {
 
 function sha256Hex(buf) {
 	return createHash("sha256").update(buf).digest("hex");
+}
+
+/** The size and hashes of a file, read in pieces: a system's disk is too large to hold. */
+export function hashFile(file) {
+	const sha256 = createHash("sha256"), sha1 = createHash("sha1"), buf = Buffer.allocUnsafe(1 << 20), fd = openSync(file, "r");
+	let bytes = 0;
+	try {
+		for (let n; (n = readSync(fd, buf, 0, buf.length, null)) > 0; bytes += n) {
+			sha256.update(buf.subarray(0, n));
+			sha1.update(buf.subarray(0, n));
+		}
+	} finally {
+		closeSync(fd);
+	}
+	return { bytes, sha256: sha256.digest("hex"), sha1: sha1.digest("hex") };
 }
 
 function sha256FileIfExists(p) {
@@ -663,6 +692,113 @@ export function parseRootNoticesTsv(noticesTsvPath) {
  * by caller arguments, `bundleDir/PIN.json`, or caller-supplied reports. The
  * bundled `PIN.json` must match the trusted source `PIN.json` byte-for-byte.
  */
+/** The complete system's allowlist: the root's licenses and its own, as system/inventory.py takes them. */
+const SYSTEM_ALLOWED = new Set(["root", "system"].flatMap((d) =>
+	readFileSync(path.resolve(RELEASE_GATE_HERE, "..", d, "spdx-allow.tsv"), "utf8").split("\n")
+		.map((l) => l.split("\t")).filter((c) => c[0] === "license" || c[0] === "notice").map((c) => normalizeLegacyAuditAliases(c[1]))));
+
+/**
+ * The licenses in the tables of system/inventory.py (`dir`), as a map for
+ * deriveCanonicalSpdxFromReportLicenses(), and SCOPED_COPYLEFT.license if files
+ * of the image have it: only files that are Mozilla's certificates, or made of
+ * nothing else, may. Throws on any other copyleft and any license not allowed.
+ */
+export function systemLicenses(dir) {
+	const licenses = {}, { license: scoped, sourceRe } = SCOPED_COPYLEFT, allowed = new Set([...SYSTEM_ALLOWED, scoped]);
+	let copyleft = null;
+	for (const [name, head] of [["files.tsv", "path\tkind\tlicense\tbasis\tsha256\torigin"], ["sources.tsv", "path\tkind\tlicense\tbasis\tsha256"]]) {
+		const [first, ...rows] = readFileSync(path.join(dir, name), "utf8").trimEnd().split("\n");
+		if (first !== head || rows.length === 0) throw new Error(`${name}: not a table of system/inventory.py`);
+		for (const row of rows) {
+			const [file, kind, expr, , , origin = ""] = row.split("\t");
+			// Programs have the licenses of sources.tsv; an empty file has none.
+			if (expr === "-" && name === "files.tsv" && (kind === "built" || kind === "empty")) continue;
+			const certs = expr === scoped && kind === "src" && origin !== "" && origin.split(" ").every((s) => sourceRe.test(s) && ROOT_SCOPED_ALLOW.get(s)?.has(scoped));
+			const err = checkReportLicenseExpr(expr, { allowedLicenses: allowed, scopedCopyleft: certs ? scoped : null });
+			if (err) throw new Error(`${name}: ${file}: ${err}`);
+			if (certs) copyleft = scoped;
+			licenses[expr] = (licenses[expr] ?? 0) + 1;
+		}
+	}
+	return { licenses, copyleft, allowed };
+}
+
+/** The size of the disk in a kwsparse file, from its header. */
+export function sparseDiskBytes(file) {
+	const head = Buffer.alloc(24), fd = openSync(file, "r");
+	try { readSync(fd, head, 0, 24, 0); } finally { closeSync(fd); }
+	if (head.toString("latin1", 0, 8) !== "KWSPARS1") throw new Error(`${file} is not a kwsparse image`);
+	return Number(head.readBigUInt64LE(8));
+}
+
+/** What manifest.json and host_contract.json say of the system's disk `rel` in the bundle, from the file itself. */
+export function systemRootDisk(bundleDir, rel, { bytes, sha256 }, imageSha256) {
+	return { file: rel, bytes, sha256, logical_bytes: sparseDiskBytes(path.join(bundleDir, rel)), image_sha256: imageSha256 };
+}
+
+/**
+ * Gate 6 for the bundle of the complete system: system/ holds one file, the
+ * disk that PIN.json's `system` names; `dir` is the report of system/inventory.py
+ * on it, also pinned, without a problem; the licenses are those allowed, read from
+ * the report's tables; and the bundle has the report's notices, byte for byte.
+ */
+/** SPDX's hasExtractedLicensingInfos for the system's own licenses: the words of each, from the inventory's license-texts.json. */
+export function systemLicenseInfos(dir) {
+	const told = JSON.parse(readFileSync(path.join(dir, "license-texts.json"), "utf8"));
+	return Object.keys(told).sort().map((id) => {
+		if (!/^LicenseRef-[A-Za-z0-9.-]+$/.test(id) || !(told[id].length > 0) || !told[id].every((t) => t.source && t.text?.trim())) throw new Error(`license-texts.json: ${id} has no text`);
+		return {
+			licenseId: id,
+			name: `${id.slice("LicenseRef-".length)} (a notice in FreeBSD's source)`,
+			extractedText: told[id].map((t) => t.text).join("\n\n"),
+			comment: `The notices, in this order, of: ${told[id].map((t) => t.source).join(", ")}.`,
+		};
+	});
+}
+
+function evaluateSystemGate({ dir, fileHashes, pin }) {
+	const errors = [], shipped = Object.keys(fileHashes).filter((f) => f.startsWith("system/"));
+	const gate = { status: "rejected", inventory_dir: dir ? path.resolve(dir) : null, disk: shipped[0] ?? null, disk_sha256: fileHashes[shipped[0]]?.sha256 ?? null,
+		summary_sha256: null, notices: null, derived_spdx_expression: null, errors };
+	const done = (extra = {}) => { if (errors.length === 0) gate.status = "pass"; return { gate, derived: null, copyleft: null, allowed: new Set(), ...extra }; };
+	const want = pin.system ?? {};
+	for (const k of ["inventory_summary_sha256", "sparse_sha256", "image_sha256"]) {
+		if (!isSha256Hex(want[k])) errors.push(`system_not_pinned: trusted PIN.json has no system.${k}`);
+	}
+	if (shipped.length !== 1) errors.push(`system/ must hold the disk and nothing else: ${shipped.join(", ")}`);
+	else if (gate.disk_sha256 !== want.sparse_sha256) errors.push(`system_disk_not_pinned: ${shipped[0]} is ${gate.disk_sha256}, PIN.json system.sparse_sha256 is ${want.sparse_sha256}`);
+	if (shipped[0] !== `system/fbsd-${gate.disk_sha256?.slice(0, 16)}.kwsparse`) errors.push(`system_disk_name: ${shipped[0]} is not named after its content`);
+	if (!dir || !existsSync(path.join(dir, "summary.json"))) {
+		errors.push("missing_system_gate: no report of system/inventory.py supplied (--system-inventory-dir)");
+		return done();
+	}
+	const raw = readFileSync(path.join(dir, "summary.json")), sum = JSON.parse(raw.toString("utf8"));
+	gate.summary_sha256 = sha256Hex(raw);
+	if (gate.summary_sha256 !== want.inventory_summary_sha256) errors.push(`system_summary_pin_mismatch: summary.json is ${gate.summary_sha256}, PIN.json system.inventory_summary_sha256 is ${want.inventory_summary_sha256}`);
+	if (sum.sparse_sha256 !== gate.disk_sha256) errors.push(`system_report_of_another_disk: summary.json judged ${sum.sparse_sha256}`);
+	if (sum.image_sha256 !== want.image_sha256) errors.push(`system_report_of_another_image: summary.json judged ${sum.image_sha256}`);
+	if (!sum.problems || typeof sum.problems !== "object" || Object.keys(sum.problems).length > 0) errors.push(`system_problems: ${JSON.stringify(sum.problems)}`);
+	const reports = ["COPYRIGHT", "evidence.tsv", "files.tsv", "license-texts.json", "problems.tsv", "sources.tsv"];
+	if (Object.keys(sum.reports ?? {}).sort().join() !== reports.join()) errors.push("system_reports: summary.json does not name the inventory's reports");
+	for (const n of reports) {
+		if (sha256FileIfExists(path.join(dir, n)) !== sum.reports?.[n]) errors.push(`system_reports: ${n} is not the one summary.json names`);
+	}
+	if (fileHashes["LICENSES/FREEBSD-15.2-COPYRIGHT.txt"]?.sha256 !== sum.reports?.COPYRIGHT) errors.push("LICENSES/FREEBSD-15.2-COPYRIGHT.txt is not the system's COPYRIGHT");
+	const notices = fileHashes["LICENSES/system-notices.txt"];
+	gate.notices = sum.notices ?? null;
+	if (!notices) errors.push("missing LICENSES/system-notices.txt");
+	else if (!(sum.notices?.texts > 0) || notices.sha256 !== sum.notices.sha256 || notices.bytes !== sum.notices.bytes) errors.push("LICENSES/system-notices.txt is not the inventory's");
+	try {
+		const { licenses, copyleft, allowed } = systemLicenses(dir);
+		const derived = deriveCanonicalSpdxFromReportLicenses([licenses], { allowedLicenses: allowed, scopedCopyleft: copyleft });
+		gate.derived_spdx_expression = derived.spdx_expression;
+		return done({ derived, copyleft, allowed });
+	} catch (e) {
+		errors.push(`system licenses: ${e.message}`);
+		return done();
+	}
+}
+
 export function evaluateReleaseGate(options) {
 	if (options && Object.prototype.hasOwnProperty.call(options, "trustedPinPath")) {
 		throw new Error("trustedPinPath override is forbidden: release_gate always anchors to checked-in PIN.json");
@@ -672,6 +808,7 @@ export function evaluateReleaseGate(options) {
 		kernelGateDir = null,
 		kernelDerivationDir = null,
 		rootClosureDir = null,
+		systemInventoryDir = null,
 		nshGateDir = null,
 		pkgsetClosureDir = null,
 	} = options ?? {};
@@ -689,13 +826,11 @@ export function evaluateReleaseGate(options) {
 	const walk = walkBundleFiles(resolvedBundle);
 	const fileHashes = {};
 	for (const rel of walk.files) {
-		const buf = readFileSync(path.join(resolvedBundle, rel));
-		fileHashes[rel] = {
-			bytes: buf.length,
-			sha256: sha256Hex(buf),
-			sha1: createHash("sha1").update(buf).digest("hex"),
-		};
+		fileHashes[rel] = hashFile(path.join(resolvedBundle, rel));
 	}
+
+	// The complete system's bundle has its disk in system/ instead of initrd.tar.
+	const systemFiles = walk.files.filter((f) => f.startsWith("system/")), isSystem = systemFiles.length > 0;
 
 	// ---- Gate 1: Explicit distribution allowlist, hygiene, no symlinks ----
 	const hygieneErrors = [];
@@ -721,7 +856,7 @@ export function evaluateReleaseGate(options) {
 		hygieneErrors.push("missing distribution_allowlist.json");
 	} else {
 		allowlist = JSON.parse(readFileSync(allowlistPath, "utf8"));
-		const listed = new Map((allowlist.files ?? []).map((e) => [e.path, e]));
+		const listed = byKey(allowlist.files, (e) => e.path, "distribution_allowlist.json file", hygieneErrors);
 		const exemptMeta = new Set([
 			".fbsd-release-candidate-owned",
 			"distribution_allowlist.json",
@@ -766,12 +901,13 @@ export function evaluateReleaseGate(options) {
 		}
 	}
 
-	// ---- Gate 2: Host exact-MIT 44-file closure + manifest/Wasm/initrd policy ----
+	// ---- Gate 2: Host exact-MIT closure (host_allowlist.mjs) + manifest/Wasm/initrd policy ----
 	const artifactErrors = [];
 	let hostClosure = null;
 	try {
-		hostClosure = auditNodeHostClosure(resolvedBundle);
-		if (hostClosure.file_count !== AUDITED_JS_CORE_FILES.length || !hostClosure.exact_mit_spdx_only) {
+		const host = bundleHost(resolvedBundle);
+		hostClosure = auditNodeHostClosure(resolvedBundle, host);
+		if (hostClosure.file_count !== host.files.length || !hostClosure.exact_mit_spdx_only) {
 			artifactErrors.push(`unexpected host closure count/SPDX: ${hostClosure.file_count}`);
 		}
 	} catch (e) {
@@ -806,14 +942,23 @@ export function evaluateReleaseGate(options) {
 	}
 	if (!existsSync(contractPath)) artifactErrors.push("missing host_contract.json");
 	if (!existsSync(wasmPath)) artifactErrors.push("missing kernel32.wasm");
-	if (!existsSync(initrdPath)) artifactErrors.push("missing initrd.tar");
+	if (isSystem && existsSync(initrdPath)) artifactErrors.push("two roots: a bundle has initrd.tar or system/, not both");
+	if (!isSystem && !existsSync(initrdPath)) artifactErrors.push("missing initrd.tar");
 
-	if (existsSync(manifestPath) && existsSync(pinPath) && existsSync(wasmPath) && existsSync(initrdPath)) {
+	if (existsSync(manifestPath) && existsSync(pinPath) && existsSync(wasmPath) && (isSystem || existsSync(initrdPath))) {
 		manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
 		const wasmBuf = readFileSync(wasmPath);
-		initrdBuf = readFileSync(initrdPath);
 		kernel32Sha = sha256Hex(wasmBuf);
-		initrdSha = sha256Hex(initrdBuf);
+		let rootDisk = null;
+		if (isSystem) {
+			try { rootDisk = systemRootDisk(resolvedBundle, systemFiles[0], fileHashes[systemFiles[0]], pin.system?.image_sha256); } catch (e) { artifactErrors.push(e.message); }
+			for (const f of systemFiles) {
+				if (BLOCKED_DEV_AND_LEGACY_HASHES[fileHashes[f].sha256]) artifactErrors.push(`blocked legacy/dev system disk: ${f}`);
+			}
+		} else {
+			initrdBuf = readFileSync(initrdPath);
+			initrdSha = sha256Hex(initrdBuf);
+		}
 
 		if (manifest.schema !== CANDIDATE_MANIFEST_SCHEMA) artifactErrors.push(`bad manifest schema: ${manifest.schema}`);
 		if (manifest.policy !== CANDIDATE_POLICY_ID) artifactErrors.push(`bad manifest policy: ${manifest.policy}`);
@@ -821,7 +966,9 @@ export function evaluateReleaseGate(options) {
 		if (manifest.kernel?.sha256 !== kernel32Sha || manifest.kernel?.bytes !== wasmBuf.length) {
 			artifactErrors.push("manifest kernel32.wasm sha256/bytes mismatch");
 		}
-		if (manifest.initrd?.sha256 !== initrdSha || manifest.initrd?.bytes !== initrdBuf.length) {
+		if (isSystem) {
+			if (manifest.initrd !== undefined || JSON.stringify(manifest.system) !== JSON.stringify(rootDisk)) artifactErrors.push("manifest system disk mismatch");
+		} else if (manifest.initrd?.sha256 !== initrdSha || manifest.initrd?.bytes !== initrdBuf.length) {
 			artifactErrors.push("manifest initrd.tar sha256/bytes mismatch");
 		}
 		if (manifest.provenance?.freebsd_upstream_commit !== pin.freebsd_upstream?.commit) {
@@ -860,7 +1007,8 @@ export function evaluateReleaseGate(options) {
 			const cRes = verifyHostContractAgainstArtifacts({
 				contract: contractObj,
 				wasmBytes: wasmBuf,
-				initrdBytes: initrdBuf,
+				initrdBytes: initrdBuf ?? Buffer.alloc(0),
+				rootDisk,
 				pin,
 				blockTsPath: path.join(bundleDir, "js", "core", "block.ts"),
 			});
@@ -1260,7 +1408,14 @@ export function evaluateReleaseGate(options) {
 		root_notices_verified: false,
 		errors: [],
 	};
-	if (!rootClosureDir) {
+	if (isSystem) {
+		const s = evaluateSystemGate({ dir: systemInventoryDir, fileHashes, pin });
+		for (const k of Object.keys(rootGate)) delete rootGate[k];
+		Object.assign(rootGate, s.gate);
+		[derivedRootSpdx, rootCopyleft, rootActiveScopedTokens] = [s.derived, s.copyleft, s.allowed];
+		if (bundledRootNoticesSubtree.file_count > 0 || rootClosureDir) rootGate.errors.push("a system has no root closure and no LICENSES/root-notices/");
+		if (rootGate.errors.length > 0) rootGate.status = "rejected";
+	} else if (!rootClosureDir) {
 		rootGate.errors.push("missing_root_gate: no root closure directory supplied (--root-closure-dir)");
 	} else {
 		const sumPath = path.join(rootClosureDir, "summary.json");
@@ -2152,9 +2307,10 @@ export function evaluateReleaseGate(options) {
 	let cdxComponentCount = 0;
 	const expectedSbomFiles = (allowlist?.files ?? []).map((f) => f.path).sort();
 
+	const rootPackage = isSystem ? "freebsd-15.2-system" : "freebsd-15.2-stock-root", rootFile = isSystem ? systemFiles[0] : "initrd.tar";
 	const expectedComponentSpdx = new Map();
 	if (derivedKernelSpdx) expectedComponentSpdx.set("freebsd-wasm-kernel", derivedKernelSpdx.spdx_expression);
-	if (derivedRootSpdx) expectedComponentSpdx.set("freebsd-15.2-stock-root", derivedRootSpdx.spdx_expression);
+	if (derivedRootSpdx) expectedComponentSpdx.set(rootPackage, derivedRootSpdx.spdx_expression);
 	if (derivedPkgSpdx && pkgGate.status === "pass") expectedComponentSpdx.set("freebsd-15.2-pkgset", derivedPkgSpdx.spdx_expression);
 	if (derivedNshSpdx && nshGate.status === "pass") expectedComponentSpdx.set("nsh-web-minimal", derivedNshSpdx.spdx_expression);
 	expectedComponentSpdx.set("armuser-core", "MIT");
@@ -2186,7 +2342,8 @@ export function evaluateReleaseGate(options) {
 	let schemaValidation = null;
 	// SCOPED_COPYLEFT in the SBOMs: only where both the entry and its expression are the
 	// root's or the bundle's. The interactive root's derived expression may stand on the
-	// root's package, initrd.tar and the root's notice files (LICENSES/root-notices/);
+	// root's package, initrd.tar and the root's notice files (LICENSES/root-notices/), or
+	// the system's package, its disk and LICENSES/system-notices.txt;
 	// the bundle's on the bundle's package. Anything else naming it, even with one of
 	// those exact expressions, stays a copyleft error.
 	const rootExpr = derivedRootSpdx?.spdx_expression ?? null;
@@ -2194,7 +2351,7 @@ export function evaluateReleaseGate(options) {
 	const sbomCopyleft = (expr, owner) => {
 		if (!rootCopyleft) return null;
 		const e = String(expr);
-		if (rootExpr && e === rootExpr && (owner === "package:freebsd-15.2-stock-root" || owner === "file:initrd.tar" || owner.startsWith("file:LICENSES/root-notices/"))) return rootCopyleft;
+		if (rootExpr && e === rootExpr && (owner === `package:${rootPackage}` || owner === `file:${rootFile}` || (isSystem ? owner === "file:LICENSES/system-notices.txt" : owner.startsWith("file:LICENSES/root-notices/")))) return rootCopyleft;
 		if (bundleExpr && e === bundleExpr && owner === "package:freebsd-wasm-release-candidate") return rootCopyleft;
 		return null;
 	};
@@ -2207,7 +2364,14 @@ export function evaluateReleaseGate(options) {
 		spdxObj = spdx;
 		if (spdx.spdxVersion !== "SPDX-2.3") sbomErrors.push(`unexpected spdxVersion: ${spdx.spdxVersion}`);
 		if (spdx.dataLicense !== "CC0-1.0") sbomErrors.push(`unexpected dataLicense: ${spdx.dataLicense}`);
-		const pkgByName = new Map((spdx.packages ?? []).map((p) => [p.name, p]));
+		const infos = byKey(spdx.hasExtractedLicensingInfos, (x) => x.licenseId, "SPDX license definition", sbomErrors);
+		if (isSystem && systemInventoryDir && existsSync(path.join(systemInventoryDir, "license-texts.json"))) {
+			const told = systemLicenseInfos(systemInventoryDir), ids = new Set(told.map((x) => x.licenseId));
+			for (const x of told) if (JSON.stringify(infos.get(x.licenseId)) !== JSON.stringify(x)) sbomErrors.push(`SPDX ${x.licenseId} does not have the text of the inventory's license-texts.json`);
+			for (const id of infos.keys()) if (!ids.has(id)) sbomErrors.push(`SPDX defines ${id}, which license-texts.json does not have`);
+			for (const id of new Set(derivedRootSpdx?.spdx_expression.match(/LicenseRef-[A-Za-z0-9.-]+/g) ?? [])) if (!ids.has(id)) sbomErrors.push(`license-texts.json has no text of ${id}`);
+		}
+		const pkgByName = byKey(spdx.packages, (p) => p.name, "SPDX package", sbomErrors);
 		for (const pkg of spdx.packages ?? []) {
 			for (const fld of [pkg.licenseConcluded, pkg.licenseDeclared]) {
 				if (typeof fld === "string" && copyleftIn(fld, sbomCopyleft(fld, `package:${pkg.name}`))) {
@@ -2234,7 +2398,7 @@ export function evaluateReleaseGate(options) {
 				sbomErrors.push("SPDX nsh-web-minimal must not use NOASSERTION when NSH gate passes");
 			}
 		}
-		const byName = new Map((spdx.files ?? []).map((f) => [f.fileName.replace(/^\.\//, ""), f]));
+		const byName = byKey(spdx.files, (f) => sbomName(f.fileName), "SPDX file", sbomErrors);
 		spdxFileCount = byName.size;
 		for (const rel of expectedSbomFiles) {
 			const entry = byName.get(rel);
@@ -2266,8 +2430,8 @@ export function evaluateReleaseGate(options) {
 		if (derivedKernelSpdx && byName.get("kernel32.wasm")?.licenseConcluded !== derivedKernelSpdx.spdx_expression) {
 			sbomErrors.push("SPDX file kernel32.wasm licenseConcluded does not match exact derived kernel SPDX expression");
 		}
-		if (derivedRootSpdx && byName.get("initrd.tar")?.licenseConcluded !== derivedRootSpdx.spdx_expression) {
-			sbomErrors.push("SPDX file initrd.tar licenseConcluded does not match exact derived root SPDX expression");
+		if (derivedRootSpdx && byName.get(rootFile)?.licenseConcluded !== derivedRootSpdx.spdx_expression) {
+			sbomErrors.push(`SPDX file ${rootFile} licenseConcluded does not match exact derived root SPDX expression`);
 		}
 		if (derivedNshSpdx && nshGate.status === "pass") {
 			const nshWasmEntry = [...byName.entries()].find(([k]) => /^nsh\/nsh\.[0-9a-f]+\.wasm$/.test(k));
@@ -2287,7 +2451,7 @@ export function evaluateReleaseGate(options) {
 		}
 		const comps = cdx.components ?? [];
 		cdxComponentCount = comps.length;
-		const compByName = new Map(comps.filter((c) => c.type !== "file").map((c) => [c.name, c]));
+		const compByName = byKey(comps.filter((c) => c.type !== "file"), (c) => c.name, "CycloneDX component", sbomErrors);
 		for (const c of comps) {
 			const owner = c.type === "file" ? `file:${sbomName(c.name)}` : `package:${c.name}`;
 			for (const l of c.licenses ?? []) {
@@ -2327,7 +2491,7 @@ export function evaluateReleaseGate(options) {
 				}
 			}
 		}
-		const fileComps = new Map(comps.filter((c) => c.type === "file").map((c) => [c.name, c]));
+		const fileComps = byKey(comps.filter((c) => c.type === "file"), (c) => c.name, "CycloneDX file", sbomErrors);
 		for (const rel of expectedSbomFiles) {
 			const entry = fileComps.get(rel);
 			if (!entry) {
@@ -2415,7 +2579,7 @@ export function evaluateReleaseGate(options) {
 		schema: "al-kernel.freebsd-wasm.aggregate-release-gate.v1",
 		bundle_dir: resolvedBundle,
 		kernel32_sha256: kernel32Sha,
-		initrd_sha256: initrdSha,
+		...(isSystem ? { system_disk_sha256: fileHashes[systemFiles[0]].sha256 } : { initrd_sha256: initrdSha }),
 		nsh_tree_sha256: nshSubtree.tree_sha256,
 		release_approved: releaseApproved,
 		release_compliance_gate: releaseApproved ? "approved" : "fail_closed_rejected",
@@ -2439,6 +2603,7 @@ if (isMain) {
 	const kernelGateDir = getArg("--kernel-gate-dir") ?? null;
 	const kernelDerivationDir = getArg("--kernel-derivation-dir") ?? null;
 	const rootClosureDir = getArg("--root-closure-dir") ?? null;
+	const systemInventoryDir = getArg("--system-inventory-dir") ?? null;
 	const nshGateDir = getArg("--nsh-gate-dir") ?? null;
 	const pkgsetClosureDir = getArg("--pkgset-closure-dir") ?? null;
 	const outPath = getArg("--out") ?? null;
@@ -2449,6 +2614,7 @@ if (isMain) {
 		kernelGateDir,
 		kernelDerivationDir,
 		rootClosureDir,
+		systemInventoryDir,
 		nshGateDir,
 		pkgsetClosureDir,
 	});

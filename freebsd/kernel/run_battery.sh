@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Almanack LLC
 #
-# Every test of the two bundles, one after another, in Node and headless
+# Every test of the two bundles with a small root, one after another, in Node and headless
 # Chrome (about an hour):
 #
 #   freebsd/kernel/run_battery.sh OUT [NAME-PATTERN]

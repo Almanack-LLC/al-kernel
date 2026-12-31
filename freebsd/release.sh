@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Almanack LLC
 #
-# Build the two FreeBSD/Wasm bundles from pinned sources, audit them and test
+# Build the FreeBSD/Wasm bundles from pinned sources, audit them and test
 # them. It runs the build and gate scripts of kernel/, root/ and nsh-license/
 # with every input, report and output under one directory:
 #
-#   freebsd/release.sh STEP...      all = every step below but pin and evidence, in this order
+#   freebsd/release.sh STEP...      all = every step below but pin, evidence, system and
+#                                   system-bundle, in this order
 #
 #   fetch        download the pinned inputs that are missing (see below)
 #   kernel       kernel/build.sh: the kernel, which must be PIN.json's
@@ -19,6 +20,9 @@
 #                gate) into PIN.json. Artifacts are never pinned by this script.
 #   bundles      the minimal and the interactive bundle, each through release_gate.mjs
 #   test         kernel/run_battery.sh on both
+#   system       system/build.sh: the complete system, its disk and its inventory,
+#                which must be PIN.json's. Needs root, and Python 3.12.
+#   system-bundle  the bundle of the complete system, through release_gate.mjs
 #   evidence     copy the artifacts and reports to vendor/freebsd-release (or
 #                FBSD_EVIDENCE), where the tests look by default
 #
@@ -33,8 +37,8 @@
 # Environment:
 #   FBSD_RELEASE_WORK  everything goes there, on a local APFS or HFS+ volume
 #                      [~/Library/Caches/al-kernel-freebsd]
-#   FBSD_BUNDLES       the bundles, as release-candidate and
-#                      release-candidate-interactive [$FBSD_RELEASE_WORK/bundles]
+#   FBSD_BUNDLES       the bundles, as release-candidate, release-candidate-interactive
+#                      and release-candidate-system [$FBSD_RELEASE_WORK/bundles]
 #   FBSD_NSH_ARCHIVE   the pinned NSH source archive, for fetch: it is not
 #                      downloaded
 #   FBSD_WASI_SDK      wasi-sdk 34 [mise's]
@@ -240,7 +244,8 @@ EOP
   done
 }
 
-bundles() {
+# PIN.json must name these reports. Then the page, and what every bundle is given.
+bundle-inputs() {
   local key file stale=
   while read -r key file; do
     [ -f "$file" ] || die "no $file"
@@ -250,20 +255,54 @@ bundles() {
   mkdir -p "$BUNDLES"
   env FBSD_NSH_CANDIDATE_OUT="$W/nsh/candidate" FBSD_NSH_CANDIDATE_MANIFEST="$W/nsh/candidate_manifest.json" FBSD_NSH_BUILD_DIR="$W/nsh/build" \
     FBSD_NSH_GATE_DIR="$R/nsh" bash "$K/build_nsh_candidate.sh" > /dev/null
-  local common=(--wasm "$W/kernel-out/kernel32.wasm" --nsh-dir "$W/nsh/candidate" --kernel-gate-dir "$R/kernel" --kernel-derivation-dir "$R/derivation" --nsh-gate-dir "$R/nsh")
+  common=(--wasm "$W/kernel-out/kernel32.wasm" --nsh-dir "$W/nsh/candidate" --kernel-gate-dir "$R/kernel" --kernel-derivation-dir "$R/derivation" --nsh-gate-dir "$R/nsh")
   export FBSD_KERNEL_WORK="$W/kernel" FBSD_RUSTUP_HOME="$W/rustup"
-  "$NODE" "$K/build_release_candidate.mjs" --manifest "$K/candidate_manifest_stock.json" --initrd "$ROUT/root-src.tar" --root-closure-dir "$ROUT/closure" \
-    "${common[@]}" --out "$BUNDLES/release-candidate"
-  "$NODE" "$K/build_release_candidate.mjs" --manifest "$K/candidate_manifest_interactive.json" --initrd "$ROUT/interactive/root-interactive.tar" \
-    --root-closure-dir "$ROUT/interactive/closure" --pkgset-dir "$ROUT/pkgset" --data-disk-template "$ROUT/datadisk/kwdata-ufs.img.gz" \
-    "${common[@]}" --out "$BUNDLES/release-candidate-interactive"
+}
+
+approved() { # bundle...
   local b
-  for b in release-candidate release-candidate-interactive; do
+  for b in "$@"; do
     python3 -I -c 'import json, sys
 d = json.load(open(sys.argv[1]))
 sys.exit(0 if d["release_approved"] is True and not d["failed_gates"] else str(d["failed_gates"]))' "$BUNDLES/$b/gates/aggregate_gate_report.json" || die "$b is not approved"
     echo "$b: approved, distribution_allowlist.json $(sha "$BUNDLES/$b/distribution_allowlist.json" | cut -c1-12)"
   done
+}
+
+bundles() {
+  local common
+  bundle-inputs
+  "$NODE" "$K/build_release_candidate.mjs" --manifest "$K/candidate_manifest_stock.json" --initrd "$ROUT/root-src.tar" --root-closure-dir "$ROUT/closure" \
+    "${common[@]}" --out "$BUNDLES/release-candidate"
+  "$NODE" "$K/build_release_candidate.mjs" --manifest "$K/candidate_manifest_interactive.json" --initrd "$ROUT/interactive/root-interactive.tar" \
+    --root-closure-dir "$ROUT/interactive/closure" --pkgset-dir "$ROUT/pkgset" --data-disk-template "$ROUT/datadisk/kwdata-ufs.img.gz" \
+    "${common[@]}" --out "$BUNDLES/release-candidate-interactive"
+  approved release-candidate release-candidate-interactive
+}
+
+system-is-pinned() {
+  python3 -I -c 'import json, sys; sys.exit("system" not in json.load(open(sys.argv[1])))' "$K/PIN.json" || die "PIN.json has no system: the complete system is not released yet"
+  is_pinned "system disk" "$W/root/system/system.kwsparse" system.sparse_sha256
+  is_pinned "system disk, whole" "$W/root/system/system.img" system.image_sha256
+  is_pinned "system inventory" "$W/root/system/inventory/summary.json" system.inventory_summary_sha256
+}
+
+system() {
+  local s
+  python311
+  for s in world install image inventory; do	# not compare: it needs the official base.txz
+    echo "== system/build.sh $s"
+    env FREEBSD_ROOT_WORK="$W/root" FREEBSD_ROOT_SPDX_TEMPLATES="$TEMPLATES" FREEBSD_SYSTEM_PYTHON="$PY" bash "$HERE/system/build.sh" "$s"
+  done
+  system-is-pinned
+}
+
+system-bundle() {
+  local common
+  system-is-pinned
+  bundle-inputs
+  "$NODE" "$K/build_release_candidate.mjs" --manifest "$K/candidate_manifest.json" --system "$W/root/system" "${common[@]}" --out "$BUNDLES/release-candidate-system"
+  approved release-candidate-system
 }
 
 battery() {
@@ -286,12 +325,12 @@ keep-evidence() {
 
 [ "$(uname -sm)" = "Darwin arm64" ] || die "this builds on macOS on arm64"
 [ -n "$NODE" ] && [ -x "$NODE" ] || die "no node (set FBSD_NODE)"
-[ $# -gt 0 ] || { sed -n '5,41p' "$0" >&2; exit 2; }
+[ $# -gt 0 ] || { sed -n '5,35p' "$0" >&2; exit 2; }
 [ "$*" = all ] && set -- fetch kernel kernel-gate root nsh app bundles test
 for step in "$@"; do
   echo "=== $step"
   case "$step" in
-    fetch|kernel|kernel-gate|root|nsh|app|bundles) "$step" ;;
+    fetch|kernel|kernel-gate|root|nsh|app|bundles|system|system-bundle) "$step" ;;
     pin) pin-reports ;;
     test) battery ;;
     evidence) keep-evidence ;;
