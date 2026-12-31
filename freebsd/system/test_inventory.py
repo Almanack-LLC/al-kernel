@@ -9,9 +9,11 @@
 #   test_inventory.py --bin XBIN --tools LEGACY/bin --makefs MAKEFS --scratch DIR
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -36,6 +38,7 @@ TABLES = {
     "dual.tsv": "lib/dual.h\tMIT\tEither the MIT license or, alternatively, the GNU General Public License\tcontrib/part/LICENSE\toffered under both\nlib/tag.h\tMIT\tSPDX\tcontrib/part/LICENSE\ta tag\n",
     "scoped.tsv": "",
 }
+TEXTS = {t: f"The terms of {t}.\n" for t in ("BSD-2-Clause", "MIT")}	# and none of ISC's
 
 
 def write(path, text):
@@ -50,7 +53,7 @@ class World:
         self.src, self.obj, self.image = (os.path.join(top, d) for d in ("src", "obj", "image"))
         self.files, self.sources = {}, {
             "COPYRIGHT": BSD, "contrib/part/LICENSE": "/* SPDX-License-Identifier: MIT */\n", "contrib/part/part.h": "/* see LICENSE */\n",
-            "lib/plain.h": "#define PLAIN 1\n", "lib/gen.src": BSD, "lib/old.c": "/* Do as you please with it. */\nint old;\n",
+            "lib/plain.h": "#define PLAIN 1\n", "lib/gen.src": "# SPDX-License-Identifier: BSD-2-Clause\n", "lib/old.c": "/* Do as you please with it. */\nint old;\n",
             "lib/dual.h": "/* Either the MIT license or, alternatively, the GNU General Public License. */\n",
             "bin/hello/hello.c": BSD + '#include "../../contrib/part/part.h"\n#include "../../lib/plain.h"\n#include "../../lib/dual.h"\nextern int old;\nint _start(void) { return old; }\n',
             "share/page": BSD, "share/man/man1/one.1": '.\\" SPDX-License-Identifier: BSD-2-Clause\n.Dd May 1, 2020\n.Dt ONE 1\n.Os\n.Sh NAME\n.Nm one\n.Nd a page\n',
@@ -58,7 +61,7 @@ class World:
             "etc/group.src": "# SPDX-License-Identifier: BSD-2-Clause\nwheel:*:0:root\n", "etc/master.src": "# SPDX-License-Identifier: BSD-2-Clause\nroot::0:0::0:0:Charlie &:/root:/bin/sh\n",
             "etc/login.src": "# SPDX-License-Identifier: BSD-2-Clause\ndefault:\\\n\t:umask=022:\n", "etc/services.src": "# SPDX-License-Identifier: BSD-2-Clause\nssh\t22/tcp\n",
         }
-        self.extra = {}
+        self.extra, self.spoilt = {}, {}
         self.gen = "generated\n"
 
     def build(self):
@@ -109,11 +112,26 @@ class World:
         subprocess.run([self.a.makefs, "-t", "ffs", "-B", "little", "-o", "version=2,bsize=4096,fsize=512", "-T", "1", "-s", "8m", os.path.join(self.top, "image.ufs"), os.path.join(self.top, "manifest")],
                        check=True, stdout=subprocess.DEVNULL)
 
+    def sparse(self):
+        """The image as kernel/tools/kwsparse.mjs writes it."""
+        data = mkimage.read(os.path.join(self.top, "image.ufs"))
+        blocks = [(i // 4096, data[i:i + 4096].ljust(4096, b"\0")) for i in range(0, len(data), 4096) if any(data[i:i + 4096])]
+        self.write_sparse((len(data) + 4095) // 4096 * 4096, blocks)
+
+    def write_sparse(self, size, blocks):
+        self.blocks = size, blocks
+        write(os.path.join(self.top, "image.kwsparse"), struct.pack("<8sQII", b"KWSPARS1", size, 4096, len(blocks)) + b"".join(struct.pack("<Q", i) for i, _ in blocks) + b"".join(b for _, b in blocks))
+
     def run(self):
         for n, t in TABLES.items():
             write(os.path.join(self.top, n), t)
+        for n, t in TEXTS.items():
+            write(os.path.join(self.top, "templates", n + ".template.txt"), t)
+        write(os.path.join(self.top, "pins.tsv"), "".join(f"{n}\t-\t{hashlib.sha256(t.encode()).hexdigest()}\n" for n, t in TEXTS.items()))
+        for n, t in self.spoilt.items():
+            write(os.path.join(self.top, n), t)
         t, out = lambda n: os.path.join(self.top, n), os.path.join(self.top, "out")
-        r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "inventory.py"), "--src", self.src, "--objtop", self.obj, "--manifest", t("manifest"), "--image", t("image.ufs"),
+        r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "inventory.py"), "--src", self.src, "--objtop", self.obj, "--manifest", t("manifest"), "--image", t("image.ufs"), "--sparse", t("image.kwsparse"), "--templates", t("templates"), "--template-pins", t("pins.tsv"),
                             "--tools", self.a.tools, "--scratch", self.a.scratch,
                             "--strip", f"{self.bin}/strip", "--rules", t("licenses.tsv"), "--allow", t("allow.tsv"), "--notices", t("notices.tsv"), "--dual", t("dual.tsv"),
                             "--scoped", t("scoped.tsv"), "--changes", t("changes"), "--seal", t("made.tsv"), "--out", out], capture_output=True, text=True)
@@ -123,7 +141,7 @@ class World:
             return r.returncode, [list(x) for x in sorted({tuple(line.rstrip("\n").split("\t")[:2]) for line in f.readlines()[1:]})]
 
 
-TABLE = "# You may use the information here.\n"
+TABLE = "MAP\n# License: You may use the information here.\n0x21 = 0x22\n"
 CERT = "-----BEGIN CERTIFICATE-----\n%s\n-----END CERTIFICATE-----\n"
 
 
@@ -196,7 +214,7 @@ def when(stage):
     return mark
 
 
-late, sealed = when("late"), when("sealed")
+late, sealed, sparse = when("late"), when("sealed"), when("sparse")
 
 
 def forget(w, header):
@@ -228,15 +246,36 @@ def one_more(w):
     write(os.path.join(w.top, "manifest"), manifest)
 
 
-# name, a change before the build, a change after it, the problems it must give
+# name, a change before the build, a change after it, the problems it must give,
+# what system-notices.txt must have and must not have
 CASES = [
-    ("as it should be", None, None, []),
+    ("as it should be", None, None, [], ["lib/old.c\n====\n/* Do as you please with it. */", "contrib/part/LICENSE\n====\n/* SPDX-License-Identifier: MIT */", "\nCOPYRIGHT\n", "\nlib/gen.src\n",
+                                         "the license MIT\n====\nThe terms of MIT.", "the license BSD-2-Clause\n====\n"], ["int old", "PLAIN", "ONE 1", "share/page"]),
+    ("a notice after the code", lambda w: w.sources.update({"lib/old.c": "/* The old one. */\nint old;\n/* License: do as you please with it. */\n/* A secret. */\n"}), None, [], ["====\n/* License: do as you please with it. */\n"], ["int old", "secret"]),
+    ("a license in the comment and a copyright elsewhere", lambda w: w.sources.update({"lib/old.c": '/* Do as you please with it. */\nint old;\nchar c[] = "Copyright 1990 Somebody";\n'}), None, [], ["Copyright 1990 Somebody"], []),
+    ("code of somebody else further down", lambda w: w.sources.update({"lib/old.c": "/* License: do as you please with it. */\nint old;\n/* Copyright (c) 1990 Somebody */\n", "contrib/part/part.h": "/* see LICENSE */\n#define PART 1\n/* taken from there, see LICENSE\n * Copyright 1991 Another */\n"}), None, [],
+     ["lib/old.c\n====\n/* License: do as you please with it. */\n/* Copyright (c) 1990 Somebody */\n", "contrib/part/part.h\n====\n/* taken from there, see LICENSE\n * Copyright 1991 Another */\n"], ["int old", "PART"]),
+    *((f"an owner told by {mark}", (lambda mark: lambda w: w.sources.update({"contrib/part/part.h": f"/*\n * part.h\n * {mark} An Owner\n *\n * See the file LICENSE for the license\n */\n#define PART 1\n/* {mark} Another */\n"}))(mark), None, [],
+       [f"contrib/part/part.h\n====\n/*\n * part.h\n * {mark} An Owner\n", f"contrib/part/part.h\n====\n/* {mark} Another */\n"], ["PART 1"]) for mark in ("(c) 2005, 2006", "(C)2005", "(c)", "©", "© 2005", "Copr. 2005", "COPYRIGHT")),
+    ("terms after the first notice", lambda w: w.sources.update({"lib/old.c": "/* Do as you please with it. */\nint old;\n/* An acknowledgement of Somebody must be kept. */\n"}), None, [],
+     ["lib/old.c\n====\n/* Do as you please with it. */\n", "lib/old.c\n====\n/* An acknowledgement of Somebody must be kept. */\n"], ["int old"]),
+    ("the name of a license of our own and no terms", lambda w: w.sources.update({"lib/plain.h": "/* SPDX-License-Identifier: LicenseRef-Unicode-mapping */\n"}), None, [["notice", "lib/plain.h"]]),
+    ("a license with neither a pinned text nor its words", lambda w: w.sources.update({"lib/plain.h": "/* SPDX-License-Identifier: ISC */\n"}), None, [["notice", "lib/plain.h"]]),
+    ("another text of a license", None, lambda w: w.spoilt.update({"templates/MIT.template.txt": "Other terms.\n"}), [["notice", "MIT"]]),
+    ("a table with its notice among the data", lambda w: w.sources.update({"share/table.src": TABLE.replace("# ", "")}), lambda w: made(w, "share/table.mps", "table.mps"), [["notice", "share/table.src"]], [], ["0x21"]),
+    ("a byte changed in the sparse file", None, sparse(lambda w: w.write_sparse(w.blocks[0], w.blocks[1][:-1] + [(w.blocks[1][-1][0], b"\1" * 4096)])), [["sparse", "image.kwsparse"]]),
+    ("a block gone from the sparse file", None, sparse(lambda w: w.write_sparse(w.blocks[0], w.blocks[1][:-1])), [["sparse", "image.kwsparse"]]),
+    ("another size of the sparse disk", None, sparse(lambda w: w.write_sparse(w.blocks[0] + 4096, w.blocks[1])), [["sparse", "image.kwsparse"]]),
+    ("a sparse file out of order", None, sparse(lambda w: w.write_sparse(w.blocks[0], w.blocks[1][::-1])), [["sparse", "image.kwsparse"]]),
+    ("a sparse file cut off in its header", None, sparse(lambda w: write(os.path.join(w.top, "image.kwsparse"), b"KWSPARS1")), [["sparse", "image.kwsparse"]]),
+    ("a sparse file of nothing", None, sparse(lambda w: w.write_sparse(0, [])), [["sparse", "image.kwsparse"]]),
+    ("something else as the sparse file", None, sparse(lambda w: write(os.path.join(w.top, "image.kwsparse"), b"\0" * 24)), [["sparse", "image.kwsparse"]]),
     ("a GPL source", lambda w: w.sources.update({"lib/old.c": GPL + "int old;\n"}), None, [["source", "lib/old.c"]]),
     ("a GPL header, though its directory has a rule", lambda w: w.sources.update({"lib/plain.h": GPL}), None, [["source", "lib/plain.h"]]),
     ("a notice nobody knows", lambda w: w.sources.update({"lib/plain.h": "/* Copyright 1989 AT&T, all rights reserved */\n"}), None, [["source", "lib/plain.h"]]),
     ("a part's file that takes the license back", lambda w: w.sources.update({"contrib/part/part.h": SUN}), None, [["source", "contrib/part/part.h"]]),
     ("a known notice that is taken back", lambda w: w.sources.update({"lib/old.c": "/* All rights reserved. Do as you please with it. Confidential. */\nint old;\n"}), None, [["source", "lib/old.c"]]),
-    ("a table made from a mapping", lambda w: w.sources.update({"share/table.src": TABLE}), lambda w: made(w, "share/table.mps", "table.mps"), []),
+    ("a table made from a mapping", lambda w: w.sources.update({"share/table.src": TABLE}), lambda w: made(w, "share/table.mps", "table.mps"), [], ["\nshare/table.src\n====\n# License: You may use the information here.\n"], ["0x21"]),
     ("the mapping itself", lambda w: w.sources.update({"share/table.src": TABLE}), lambda w: w.files.update({"share/table.src": os.path.join(w.src, "share/table.src")}), [["file", "share/table.src"]]),
     ("a certificate bundle with one part refused", lambda w: w.sources.update({"certs/a.pem": BSD + CERT % "QQ==", "certs/b.pem": GPL + CERT % "Qg=="}), lambda w: bundle(w), [["file", "etc/cert.pem"]]),
     ("a dual license without a row", lambda w: w.sources.update({"lib/plain.h": w.sources["lib/dual.h"]}), None, [["source", "lib/plain.h"]]),
@@ -274,7 +313,7 @@ CASES = [
     ("a map with lines after its end", None, lambda w: write(os.path.join(w.obj, "bin/hello/hello.map"), mkimage.read(os.path.join(w.obj, "bin/hello/hello.map")) + b"Cross Reference\n"), [["link", "bin/hello/hello"]]),
     ("a program held by another", None, lambda w: embed(w, None), []),
     ("something else held by a program", None, lambda w: embed(w, b"not a program of this tree"), [["object", "bin/hello/embed.o"]]),
-    ("another file as the image", None, late(lambda w: write(os.path.join(w.top, "image.ufs"), GPL)), [["image", "-"]]),
+    ("another file as the image", None, late(lambda w: write(os.path.join(w.top, "image.ufs"), GPL)), [["image", "-"], ["sparse", "image.kwsparse"]]),
     ("a file more in the image", None, late(one_more), [["image", "./share/more"]]),
     ("a file changed in the image", None, late(lambda w: patched(w, b"generated\n", b"degenerate")), [["image", "./share/gen.txt"]]),
     ("a link changed in the image", None, late(lambda w: patched(w, b"../bin/hello", b"../bin/other")), [["image", "./share/link"]]),
@@ -288,20 +327,24 @@ def main():
         ap.add_argument(f"--{n}", required=True, type=os.path.realpath)
     a = ap.parse_args()
     failed = 0
-    for name, before, after, want in CASES:
+    for name, before, after, want, *texts in CASES:
         top = os.path.realpath(tempfile.mkdtemp())
         w = World(top, a)
         if before:
             before(w)
         w.build()
         stage = getattr(after, "when", "build")
-        for now, step in (("build", w.seal), ("sealed", w.makefs), ("late", None)):
+        for now, step in (("build", w.seal), ("sealed", w.makefs), ("late", w.sparse), ("sparse", None)):
             if after and stage == now:
                 after(w)
             if step:
                 step()
         code, got = w.run()
         ok = (code == 1 and any(g[0] == "source" for g in got)) if want is None else code == bool(want) and got == want
+        if texts:
+            told = mkimage.read(os.path.join(top, "out/system-notices.txt")).decode()
+            got += [x for x in texts[0] if x not in told] + [x for x in texts[1] if x in told]
+            ok = ok and got == want
         print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f": exit {code}, {json.dumps(got)}"))
         failed += not ok
         shutil.rmtree(top)

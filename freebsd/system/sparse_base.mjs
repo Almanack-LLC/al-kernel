@@ -40,7 +40,7 @@ class SparseBase {
 		const { index, file, data } = this, end = off + len, parts = [], at = [];
 		let i = 0;
 		for (let hi = index.length; i < hi;) {	// the first block here that ends after `off`
-			const m = (i + hi) >> 1;
+			const m = Math.floor((i + hi) / 2);
 			if ((index[m] + 1) * BLOCK <= off) i = m + 1;
 			else hi = m;
 		}

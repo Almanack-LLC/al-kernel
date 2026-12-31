@@ -22,7 +22,8 @@
 # The volume is case-sensitive, because the system has names that differ
 # only in case.
 #
-# Environment: FREEBSD_ROOT_WORK and FREEBSD_ROOT_JOBS as in ../root/build.sh,
+# Environment: FREEBSD_ROOT_WORK, FREEBSD_ROOT_JOBS and FREEBSD_ROOT_SPDX_TEMPLATES
+#   as in ../root/build.sh,
 #   FREEBSD_SYSTEM_PYTHON  a Python 3.12 or newer [python3]
 set -euo pipefail
 
@@ -31,6 +32,7 @@ ROOT="$HERE/../root"
 WORK="$(cd "${FREEBSD_ROOT_WORK:-/tmp/freebsd-root-p0}" && pwd -P)"
 JOBS="${FREEBSD_ROOT_JOBS:-$(sysctl -n hw.ncpu)}"
 PY="${FREEBSD_SYSTEM_PYTHON:-python3}"
+TEMPLATES="${FREEBSD_ROOT_SPDX_TEMPLATES:-$HERE/../../vendor/nsh-audit/spdx-license-list-data-3.29.0/template}"
 PIN="$WORK/src-15.2.0"
 W="$WORK/system"
 SRC="$W/src"	# a work tree of it, with source/
@@ -178,11 +180,11 @@ image() {
 }
 
 inventory() {
-  "$PY" -I "$HERE/inventory.py" --src "$SRC" --objtop "$OBJTOP" --manifest "$W/image/manifest.mtree" --image "$W/system.img" --strip "$W/xbin/strip" \
+  "$PY" -I "$HERE/inventory.py" --src "$SRC" --objtop "$OBJTOP" --manifest "$W/image/manifest.mtree" --image "$W/system.img" --sparse "$W/system.kwsparse" --strip "$W/xbin/strip" \
     --tools "$OBJTOP/tmp/legacy/bin" --scratch "$(scratch)" \
     --rules "$ROOT/licenses.tsv" --rules "$HERE/licenses.tsv" --allow "$ROOT/spdx-allow.tsv" --allow "$HERE/spdx-allow.tsv" \
     --seal "$W/made.tsv" --seal "$W/made-ttyd.tsv" --changes "$HERE/source" --notices "$HERE/notices.tsv" --dual "$HERE/dual.tsv" --scoped "$ROOT/scoped-allow.tsv" \
-    --repo "$HERE/layer" --overlay "$W/overlay=$ROOT/ttyd" --out "$W/inventory"
+    --repo "$HERE/layer" --overlay "$W/overlay=$ROOT/ttyd" --templates "$TEMPLATES" --template-pins "$HERE/../nsh-license/spdx-templates.tsv" --out "$W/inventory"
 }
 
 compare() {

@@ -5,10 +5,11 @@
 # License inventory of a system image that was built from source: every file
 # that mkimage.py put into it, and everything a compiler read for it.
 #
-#   inventory.py --src SRC --objtop OBJTOP --manifest WORK/manifest.mtree --image IMAGE --strip STRIP
+#   inventory.py --src SRC --objtop OBJTOP --manifest WORK/manifest.mtree --image IMAGE --sparse KWSPARSE --strip STRIP
 #       --tools LEGACY/bin --scratch DIR
 #       --rules root/licenses.tsv --rules system/licenses.tsv --allow root/spdx-allow.tsv
-#       --allow system/spdx-allow.tsv --scoped root/scoped-allow.tsv --notices system/notices.tsv --dual system/dual.tsv [--overlay COPY=DIR]... [--repo DIR]... [--changes DIR] --seal MADE.tsv [--seal MADE.tsv]... --out DIR
+#       --allow system/spdx-allow.tsv --scoped root/scoped-allow.tsv --notices system/notices.tsv --dual system/dual.tsv [--overlay COPY=DIR]... [--repo DIR]... [--changes DIR] --seal MADE.tsv [--seal MADE.tsv]...
+#       --templates SPDX_TEMPLATE_DIR --template-pins nsh-license/spdx-templates.tsv --out DIR
 #
 # root/closure.py answers for a few static programs from their link maps. A
 # whole system gets a wider net, with the same notice reader, rules and gate:
@@ -63,6 +64,7 @@ import hashlib
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -75,6 +77,7 @@ sys.path.insert(1, HERE)
 import closure  # noqa: E402
 import elfinfo  # noqa: E402
 import mkimage  # noqa: E402
+import notice_texts  # noqa: E402
 import tree  # noqa: E402
 import ufs  # noqa: E402
 
@@ -571,9 +574,29 @@ class Inventory:
                     self.problem("needed", name, f"{lib} is not in the image")
 
 
+def sparse_sha(path):
+    """The hash of the disk that a kwsparse file (js/core/kwsparse.ts) holds."""
+    h, at, none = hashlib.sha256(), 0, bytes(1 << 20)
+    with open(path, "rb") as f, open(path, "rb") as data:
+        magic_, size, block, n = struct.unpack("<8sQII", f.read(24).ljust(24, b"\0"))
+        if magic_ != b"KWSPARS1" or block != 4096 or not size or size % block or size // block > 1 << 32 or os.path.getsize(path) != 24 + n * (8 + block):
+            return "not a kwsparse file"
+        data.seek(24 + 8 * n)
+        for (i,) in struct.iter_unpack("<Q", f.read(8 * n)):
+            if i * block < at or i * block >= size:
+                return "a damaged index"
+            while at < i * block:
+                at += h.update(none[:i * block - at]) or min(len(none), i * block - at)
+            h.update(data.read(block))
+            at += block
+        while at < size:
+            at += h.update(none[:size - at]) or min(len(none), size - at)
+    return h.hexdigest()
+
+
 def main():
     ap = argparse.ArgumentParser()
-    for n in ("src", "objtop", "manifest", "image", "strip", "tools", "scratch", "scoped", "out"):
+    for n in ("src", "objtop", "manifest", "image", "sparse", "strip", "tools", "scratch", "scoped", "templates", "template-pins", "out"):
         ap.add_argument(f"--{n}", required=True)
     for n in ("rules", "allow", "notices", "dual", "overlay", "repo", "seal"):
         ap.add_argument(f"--{n}", action="append", default=[])
@@ -585,8 +608,13 @@ def main():
     changes = v.changes(a.changes) if a.changes else {}
     v.compiled()
     v.installed(a.manifest, a.strip)
+    texts = notice_texts.Texts(v, words, a.templates, a.template_pins)
+    if not v.problems:	# or what is refused would be told twice
+        texts.collect()
     for path, what in ufs.compare(a.image, a.manifest):
         v.problem("image", path, what)
+    if (held := sparse_sha(a.sparse)) != sha(a.image):
+        v.problem("sparse", os.path.basename(a.sparse), f"holds another disk than the image: {held}")
     os.makedirs(a.out, exist_ok=True)
 
     def table(name, head, rows):
@@ -599,7 +627,7 @@ def main():
     table("evidence.tsv", ("path", "sha256"), ((e.replace(REPO, "@", 1) if e.startswith(REPO) else e, h) for e, h in v.lic.evidence.items()))
     count = lambda xs: dict(collections.Counter(xs).most_common())
     summary = {
-        "image_sha256": sha(a.image), "manifest_sha256": sha(a.manifest), "seal_sha256": [sha(s) for s in a.seal], "changes": changes,
+        "image_sha256": sha(a.image), "sparse_sha256": sha(a.sparse), "notices": texts.write(os.path.join(a.out, "system-notices.txt")), "manifest_sha256": sha(a.manifest), "seal_sha256": [sha(s) for s in a.seal], "changes": changes,
         "files": count(f[1] for f in v.files), "file_licenses": count(f[2] for f in v.files),
         "sources": count(s[0] for s in v.sources.values()), "source_licenses": count(s[1] for s in v.sources.values()),
         "objects": dict(v.by_depend), "archives": len(v.archives), "links": sum(1 for f in v.files if f[1] == "built"),
