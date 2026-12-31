@@ -1,0 +1,159 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# Files the build installs and mkimage.py --leave-out keeps out of the image,
+# because their license is not one we ship and no option of src.conf(5) is for
+# them alone. Nothing in the image reads them.
+#
+# path in the image	reason
+usr/include/dev/ntsync/linux_ntsync.h	GPL-2.0; the interface of a driver this kernel does not have
+usr/share/firmware/ar5523.bin	firmware without source, for a USB network card
+usr/share/snmp/mibs/BRIDGE-MIB.txt	IETF document under BCP 78, no grant of its own
+usr/share/snmp/mibs/RSTP-MIB.txt	as above
+usr/share/certs/untrusted/*	MPL-2.0; the user allowed that license for the certificates in use alone
+etc/ssl/untrusted/*	certctl(8)'s copies of them
+usr/share/doc/legal/*	the licenses of firmware that is not in the image
+usr/share/i18n/csmapper/APPLE/*	made from Apple's tables: "all rights reserved", no grant; iconv(3) is without the old Mac OS character sets
+usr/share/man/man1/edit.1	contrib/ee/ee.1: "proprietary information ... All rights are reserved", though ee itself is BSD-2-Clause
+usr/share/man/man1/ee.1	as above
+usr/share/man/man1/ree.1	as above
+usr/share/man/man3/endnetconfig.3	lib/libc/rpc/getnetconfig.3: a copyright line and no grant
+usr/share/man/man3/freenetconfigent.3	as above
+usr/share/man/man3/getnetconfig.3	as above
+usr/share/man/man3/getnetconfigent.3	as above
+usr/share/man/man3/nc_perror.3	as above
+usr/share/man/man3/nc_sperror.3	as above
+usr/share/man/man3/setnetconfig.3	as above
+usr/share/man/man3/endnetpath.3	lib/libc/rpc/getnetpath.3: a copyright line and no grant
+usr/share/man/man3/getnetpath.3	as above
+usr/share/man/man3/setnetpath.3	as above
+usr/share/man/man3/rpc.3	lib/libc/rpc/rpc.3: a copyright line and no grant
+usr/share/man/man5/rpc.5	lib/libc/rpc/rpc.5: a copyright line and no grant
+usr/share/man/man3/auth_destroy.3	lib/libc/rpc/rpc_clnt_auth.3: a copyright line and no grant
+usr/share/man/man3/authnone_create.3	as above
+usr/share/man/man3/authsys_create.3	as above
+usr/share/man/man3/authsys_create_default.3	as above
+usr/share/man/man3/rpc_clnt_auth.3	as above
+usr/share/man/man3/clnt_call.3	lib/libc/rpc/rpc_clnt_calls.3: a copyright line and no grant
+usr/share/man/man3/clnt_freeres.3	as above
+usr/share/man/man3/clnt_geterr.3	as above
+usr/share/man/man3/clnt_perrno.3	as above
+usr/share/man/man3/clnt_perror.3	as above
+usr/share/man/man3/clnt_sperrno.3	as above
+usr/share/man/man3/clnt_sperror.3	as above
+usr/share/man/man3/rpc_broadcast.3	as above
+usr/share/man/man3/rpc_broadcast_exp.3	as above
+usr/share/man/man3/rpc_call.3	as above
+usr/share/man/man3/rpc_clnt_calls.3	as above
+usr/share/man/man3/clnt_control.3	lib/libc/rpc/rpc_clnt_create.3: a copyright line and no grant
+usr/share/man/man3/clnt_create.3	as above
+usr/share/man/man3/clnt_create_timed.3	as above
+usr/share/man/man3/clnt_create_vers.3	as above
+usr/share/man/man3/clnt_create_vers_timed.3	as above
+usr/share/man/man3/clnt_destroy.3	as above
+usr/share/man/man3/clnt_dg_create.3	as above
+usr/share/man/man3/clnt_pcreateerror.3	as above
+usr/share/man/man3/clnt_raw_create.3	as above
+usr/share/man/man3/clnt_spcreateerror.3	as above
+usr/share/man/man3/clnt_tli_create.3	as above
+usr/share/man/man3/clnt_tp_create.3	as above
+usr/share/man/man3/clnt_tp_create_timed.3	as above
+usr/share/man/man3/clnt_vc_create.3	as above
+usr/share/man/man3/rpc_clnt_create.3	as above
+usr/share/man/man3/__svc_getcallercreds.3	lib/libc/rpc/rpc_svc_calls.3: a copyright line and no grant
+usr/share/man/man3/rpc_svc_calls.3	as above
+usr/share/man/man3/svc_dg_enablecache.3	as above
+usr/share/man/man3/svc_exit.3	as above
+usr/share/man/man3/svc_freeargs.3	as above
+usr/share/man/man3/svc_getargs.3	as above
+usr/share/man/man3/svc_getreq_common.3	as above
+usr/share/man/man3/svc_getreq_poll.3	as above
+usr/share/man/man3/svc_getreqset.3	as above
+usr/share/man/man3/svc_getrpccaller.3	as above
+usr/share/man/man3/svc_pollset.3	as above
+usr/share/man/man3/svc_run.3	as above
+usr/share/man/man3/svc_sendreply.3	as above
+usr/share/man/man3/rpc_svc_create.3	lib/libc/rpc/rpc_svc_create.3: a copyright line and no grant
+usr/share/man/man3/svc_control.3	as above
+usr/share/man/man3/svc_create.3	as above
+usr/share/man/man3/svc_destroy.3	as above
+usr/share/man/man3/svc_dg_create.3	as above
+usr/share/man/man3/svc_fd_create.3	as above
+usr/share/man/man3/svc_raw_create.3	as above
+usr/share/man/man3/svc_tli_create.3	as above
+usr/share/man/man3/svc_tp_create.3	as above
+usr/share/man/man3/svc_vc_create.3	as above
+usr/share/man/man3/rpc_svc_err.3	lib/libc/rpc/rpc_svc_err.3: a copyright line and no grant
+usr/share/man/man3/svcerr_auth.3	as above
+usr/share/man/man3/svcerr_decode.3	as above
+usr/share/man/man3/svcerr_noproc.3	as above
+usr/share/man/man3/svcerr_noprog.3	as above
+usr/share/man/man3/svcerr_progvers.3	as above
+usr/share/man/man3/svcerr_systemerr.3	as above
+usr/share/man/man3/svcerr_weakauth.3	as above
+usr/share/man/man3/rpc_reg.3	lib/libc/rpc/rpc_svc_reg.3: a copyright line and no grant
+usr/share/man/man3/rpc_svc_reg.3	as above
+usr/share/man/man3/svc_auth_reg.3	as above
+usr/share/man/man3/svc_reg.3	as above
+usr/share/man/man3/svc_unreg.3	as above
+usr/share/man/man3/xprt_register.3	as above
+usr/share/man/man3/xprt_unregister.3	as above
+usr/share/man/man3/rpc_xdr.3	lib/libc/rpc/rpc_xdr.3: a copyright line and no grant
+usr/share/man/man3/xdr_accepted_reply.3	as above
+usr/share/man/man3/xdr_authsys_parms.3	as above
+usr/share/man/man3/xdr_callhdr.3	as above
+usr/share/man/man3/xdr_callmsg.3	as above
+usr/share/man/man3/xdr_opaque_auth.3	as above
+usr/share/man/man3/xdr_rejected_reply.3	as above
+usr/share/man/man3/xdr_replymsg.3	as above
+usr/share/man/man3/rpcb_getaddr.3	lib/libc/rpc/rpcbind.3: a copyright line and no grant
+usr/share/man/man3/rpcb_getmaps.3	as above
+usr/share/man/man3/rpcb_gettime.3	as above
+usr/share/man/man3/rpcb_rmtcall.3	as above
+usr/share/man/man3/rpcb_set.3	as above
+usr/share/man/man3/rpcb_unset.3	as above
+usr/share/man/man3/rpcbind.3	as above
+usr/share/man/man8/bootpd.8	libexec/bootpd/bootpd.8: a copyright line and no grant
+usr/share/man/man8/bootpgw.8	as above
+usr/share/man/man5/bootptab.5	libexec/bootpd/bootptab.5: a copyright line and no grant
+usr/share/man/man1/localedef.1	usr.bin/localedef/localedef.1: a copyright line and no grant
+usr/share/man/man8/rpcbind.8	usr.sbin/rpcbind/rpcbind.8: a copyright line and no grant
+usr/share/man/man1/compile_et.1	CC-BY-SA-3.0, as krb5's NOTICE says of its documentation
+usr/share/man/man1/k5srvutil.1	as above
+usr/share/man/man1/kadmin.1	as above
+usr/share/man/man1/kdestroy.1	as above
+usr/share/man/man1/kinit.1	as above
+usr/share/man/man1/klist.1	as above
+usr/share/man/man1/kpasswd.1	as above
+usr/share/man/man1/krb5-config.1	as above
+usr/share/man/man1/ksu.1	as above
+usr/share/man/man1/kswitch.1	as above
+usr/share/man/man1/ktutil.1	as above
+usr/share/man/man1/kvno.1	as above
+usr/share/man/man1/sclient.1	as above
+usr/share/man/man3/com_err.3	as above
+usr/share/man/man5/.k5identity.5	as above
+usr/share/man/man5/.k5login.5	as above
+usr/share/man/man5/k5identity.5	as above
+usr/share/man/man5/k5login.5	as above
+usr/share/man/man5/kadm5.acl.5	as above
+usr/share/man/man5/kdc.conf.5	as above
+usr/share/man/man5/krb5.conf.5	as above
+usr/share/man/man7/kerberos.7	as above
+usr/share/man/man8/kadmin.local.8	as above
+usr/share/man/man8/kadmind.8	as above
+usr/share/man/man8/kdb5_util.8	as above
+usr/share/man/man8/kprop.8	as above
+usr/share/man/man8/kpropd.8	as above
+usr/share/man/man8/kproplog.8	as above
+usr/share/man/man8/krb5kdc.8	as above
+usr/share/man/man3/dlopen.3	Sun's old source legend: no license to distribute it
+usr/share/man/man3/dlclose.3	as above
+usr/share/man/man3/dlerror.3	as above
+usr/share/man/man3/dlfunc.3	as above
+usr/share/man/man3/dlsym.3	as above
+usr/share/man/man3/dlvsym.3	as above
+usr/share/man/man3/fdlopen.3	as above
+usr/include/fs/udf/osta.h	Micro Design International's: "permission for the free use", no more; a header for the kernel alone
+usr/share/misc/bsd-family-tree	a copyright line and no grant
+usr/share/man/man8/chat.8	says that the program is in the public domain, nothing of itself

@@ -74,18 +74,19 @@ const COMMON = [
 	["vi", null, null],
 	["fs", "rm -rf rc.d && df -h / && df -i / | tail -1 && sync", /\/dev\/wd0/],
 	["dmesg-errors", "dmesg | grep -i -E 'error|fault|signal|sig ' ; true", /^$/],
-	["cc", `printf 'int puts(const char*);int main(void){return puts("built here")<0;}' > c.c && cc -o c c.c && ./c`, /^built here$/m, 600],
 ];
 
 /** With `pkg`: FreeBSD's package manager with the real repository, first start and second. */
 const PKG = [
 	["pkg-install", "su root -c 'env ASSUME_ALWAYS_YES=yes pkg install tree'", /^New packages to be INSTALLED:[^]*\ttree: /m, 900],
+	["pkg-cc", "su root -c 'env ASSUME_ALWAYS_YES=yes pkg install llvm21-lite' | tail -3", null, 900],	// the system has no compiler of its own
 	["pkg-abi", "pkg config abi", /^FreeBSD:15:aarch64\n$/],
 ];
 const PKG_AGAIN = [
 	["pkg-delete", "su root -c 'pkg delete -y tree' && pkg info; test ! -e /usr/local/bin/tree", /^pkg-\d(?!.*\ntree-)/m, 300],
 ];
 const PKG_RUN = [
+	["cc", `printf 'int puts(const char*);int main(void){return puts("built here")<0;}' > c.c && clang21 -o c c.c && ./c`, /^built here$/m, 600],
 	["pkg-run", "tree --version && tree --noreport /etc/ssh", /^tree v\d[^]*^\/etc\/ssh\n[^]*sshd_config\n$/m],
 	["pkg-check", "pkg info -E tree && su root -c 'pkg check -s tree'", /^tree-\d/, 120],
 ];

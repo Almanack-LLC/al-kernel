@@ -1,0 +1,59 @@
+SPDX-License-Identifier: BSD-2-Clause
+Copyright (C) 2026 Almanack LLC
+
+Parts the system does without (differences.tsv has the files): ipfwpcap,
+pam_passwdqc and krb5's ldap_key_seq.c (nothing without LDAP), whose notices
+do not permit enough or are not sure of their sources. And gh-bc is built
+without link-time optimization, so that its link map names its objects.
+
+diff --git a/krb5/lib/krb5/asn.1/Makefile.inc b/krb5/lib/krb5/asn.1/Makefile.inc
+index a878986..8f3bfd7 100644
+--- a/krb5/lib/krb5/asn.1/Makefile.inc
++++ b/krb5/lib/krb5/asn.1/Makefile.inc
+@@ -10,5 +10,4 @@
+ .PATH:	${KRB5_DIR}/lib/krb5/asn.1
+ 
+ SRCS+=	asn1_encode.c \
+-	asn1_k_encode.c \
+-	ldap_key_seq.c
++	asn1_k_encode.c
+diff --git a/lib/libpam/modules/modules.inc b/lib/libpam/modules/modules.inc
+index 1e9eb89..727a1a3 100644
+--- a/lib/libpam/modules/modules.inc
++++ b/lib/libpam/modules/modules.inc
+@@ -16,7 +16,6 @@ MODULES		+= pam_ksu
+ MODULES		+= pam_lastlog
+ MODULES		+= pam_login_access
+ MODULES		+= pam_nologin
+-MODULES		+= pam_passwdqc
+ MODULES		+= pam_permit
+ .if ${MK_RADIUS_SUPPORT} != "no"
+ MODULES		+= pam_radius
+diff --git a/usr.bin/gh-bc/Makefile b/usr.bin/gh-bc/Makefile
+index 9aa5116..977a537 100644
+--- a/usr.bin/gh-bc/Makefile
++++ b/usr.bin/gh-bc/Makefile
+@@ -63,11 +63,6 @@ CFLAGS+=	-DNLSPATH=/usr/share/nls/%L/%N.cat
+ 
+ CFLAGS+=	-DVERSION=${VERSION}
+ 
+-# prevent floating point incompatibilities caused by -flto on some architectures
+-.if ${MACHINE_ARCH} != riscv64
+-CFLAGS+=	-flto
+-.endif
+-
+ HAS_TESTS=	yes
+ SUBDIR.${MK_TESTS}+= tests
+ 
+diff --git a/usr.sbin/Makefile b/usr.sbin/Makefile
+index 415ab58..8587e7f 100644
+--- a/usr.sbin/Makefile
++++ b/usr.sbin/Makefile
+@@ -151,7 +151,6 @@ SUBDIR.${MK_INET6}+=	rtadvd
+ SUBDIR.${MK_INET6}+=	rtsold
+ SUBDIR.${MK_INET6}+=	traceroute6
+ SUBDIR.${MK_INETD}+=	inetd
+-SUBDIR.${MK_IPFW}+=	ipfwpcap
+ SUBDIR.${MK_ISCSI}+=	iscsid
+ SUBDIR.${MK_JAIL}+=	jail
+ SUBDIR.${MK_JAIL}+=	jexec

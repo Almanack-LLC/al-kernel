@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# Permissive notices inventory.py knows beside root/closure.py's. A file has
+# the license of the first row all of whose sentences are in its text, read
+# without comment marks, punctuation, line breaks and case. " ... " separates
+# sentences. The names "(no SPDX)" are closure.py's classes; the others are in
+# spdx-allow.tsv. Only texts that ask for no more than to keep a notice, to
+# give credit or to mark changes belong here.
+# A text with words such as "proprietary" (REFUSES in inventory.py) passes only
+# by a row for that very file.
+#
+# license	path	sentences	note
+BSD-2-Clause(no SPDX)	*	Redistribution of this software and documentation and use in source and binary forms, with or without modification, are permitted ... Redistributions in binary form must reproduce the above copyright notice	Hartmut Brandt's and bsnmpd's wording
+LicenseRef-Whistle	*	redistribution of this software, in source or object code forms, with or without modifications are expressly permitted by ... Any and all reproductions of the source or object code must include the copyright notice above	netgraph: Whistle Communications, Packet Design, Sandvine
+Zlib	*	freely, subject to the following restrictions ... Altered source versions must be plainly marked as such ... This notice may not be removed or altered	zlib
+HPND-style(no SPDX)	*	Permission to use, copy, modify, distribute, and sell this software and its documentation for any purpose is hereby granted without fee, provided that	Sun and OpenVision in krb5, University of Maryland
+HPND-style(no SPDX)	*	Permission to use, copy, modify, and distribute this software and its documentation is hereby granted ... both the copyright notice and this permission notice appear in all copies of the software	Carnegie Mellon, Tampere University
+HPND-style(no SPDX)	*	Permission to use, copy, modify, and distribute this software and its documentation is hereby granted, provided that the above copyright notice appears in all copies	Australian National University
+HPND-style(no SPDX)	*	Permission to use, copy, modify, and distribute this program for any purpose and without fee is hereby granted	Carnegie Mellon's ppp.h
+HPND-style(no SPDX)	*	Permission to use, copy, modify, and distribute this software and its documentation for any purpose and without fee is hereby granted	MIT; the part of closure.py's sentence that every variant has
+LicenseRef-Keromytis	*	Permission to use, copy, and modify this software with or without fee is hereby granted, provided that this entire notice is included in all source code copies of any software which is or includes a copy or modification of this software	OpenBSD's cryptographic framework
+LicenseRef-Michigan	*	Permission is granted to use, copy, create derivative works and redistribute this software and such derivative works for any purpose, so long as the name of The University of Michigan is not used in any advertising	krb5
+LicenseRef-Gladman	*	The redistribution and use of this software (with or without changes) is allowed without the payment of fees or royalties provided that	Brian Gladman's AES in krb5
+LicenseRef-Gerraty	*	This file is provided in the hope that it will be of use. There is absolutely NO WARRANTY. Permission to copy, redistribute or otherwise use this file is hereby granted provided that the above copyright notice and this notice are left intact	share/mk
+LicenseRef-Popelka	*	You can do anything you want with this software, just don't say you wrote it, and don't remove this notice	msdosfs
+LicenseRef-Mazieres	*	Modification and redistribution in source and binary forms is permitted provided that due credit is given to the author and the OpenBSD project by leaving this copyright notice intact	ssh-keyscan
+LicenseRef-Onions	sys/net/if_tun.h	This source may be freely distributed, however I would be interested in any changes that are made	ppp is compiled with it; the user accepted this file
+LicenseRef-Yes-Interactive	*	Redistribution and use in any form is permitted. Redistribution in source form should include the above copyright and this set of conditions	ppp
+LicenseRef-Ylonen	*	As far as I am concerned, the code I have written for this software can be used freely for any purpose. Any derived versions of this software must be clearly marked as such	OpenSSH, clause 1 of its LICENCE
+FSFAP	*	Copying and distribution of this file, with or without modification, are permitted in any medium without royalty provided the copyright notice and this notice are preserved	GNU all-permissive
+LicenseRef-public-domain	*	This code is not copyright, and is placed in the public domain	bootparamd
+LicenseRef-public-domain	*	The author disclaims copyright to this source code. In place of a legal notice, here is a blessing	SQLite
+LicenseRef-public-domain	*	Copyright is disclaimed as to the contents of this file	getconf
+LicenseRef-public-domain	*	This code is hereby placed in the public domain	OpenSSH's rijndael and chacha
+LicenseRef-fdlibm	lib/*	Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved	Sun's fdlibm
+Beerware	*	As long as you retain this notice you can do whatever you want with this stuff	Poul-Henning Kamp's, Philip Paeps's, Joerg Wunsch's
+LicenseRef-Birgmeier	lib/libc/gen/*	You may redistribute unmodified or modified versions of this source code provided that the above copyright notice and this and the following conditions are retained	drand48
+LicenseRef-LeFebvre	usr.bin/top/*	This program may be freely redistributed, but this entire comment MUST remain intact	top; the user accepted these files. The author put later versions under the BSD license
+LicenseRef-Drehmel	lib/libc/stdlib/*	As long as the above copyright statement and this notice remain unchanged, you can do what ever you want with this file	insque, lsearch
+LicenseRef-Rizzo	*	Redistribution and use in source forms, with and without modification, are permitted provided that this entire comment appears intact ... Redistribution in binary form may occur without any restrictions	ipfw, snoop.h, msg.h
+LicenseRef-natd	sbin/natd/*	You may copy, modify and distribute this software	Ari Suutari
+LicenseRef-Rehmet	sys/dev/ppbus/lptio.h	you may redistribute it and/or modify it, provided that it retain the above copyright notice and the following disclaimer	lpt
+LicenseRef-gsb-crc32	sys/sys/gsb_crc32.h	You may use this program, or code or tables extracted from it, as desired without restriction	Gary S. Brown
+LicenseRef-FSF-unrestricted	usr.bin/patch/backupfile.[ch]	This program is free software; you can redistribute it and/or modify it without restriction	patch; not the GPL
+BSD-2-Clause	*	Redistribution and use under the terms of the COPYRIGHT file at the base of the source tree	FreeBSD's own COPYRIGHT
+BSD-2-Clause	share/man/*	Please see the /usr/src/COPYRIGHT file for copyright information	as above
+BSD-2-Clause	lib/libc/string/memset_explicit.c	SPDF-License-Identifier: BSD-2-Clause	the author's misspelling
+BSD-2-Clause	share/man/man4/sg.4	SPDX-License-Expression: BSD-2-Clause	as above
+BSD-2-Clause	contrib/bc/*	Licensed under the 2-clause BSD license	bc
+BSD-2-Clause	usr.bin/gh-bc/*	Licensed under the 2-clause BSD license	files its build makes
+LicenseRef-McCaughan	usr.bin/fmt/fmt.c	Redistribution and use of this code, in source or binary forms, with or without modification, are permitted subject to the following conditions ... If you distribute modified source code it must also include a notice saying that it has been modified	fmt
+LicenseRef-Mallett	usr.bin/xargs/strnsubst.c	You may do whatever you want with this file as long as the above copyright and this notice remain intact	xargs
+LicenseRef-RSA-driver	sbin/md5/md5.c	RSA Data Security, Inc. makes no representations ... These notices must be retained in any copies of any part of this documentation and/or software	the program is made from RSA's test driver; no grant in so many words, the user accepted this file
+RSA-MD	crypto/krb5/*	License to copy and use this software is granted provided that it is identified as the "RSA Data Security, Inc.	MD4, MD5
+OpenVision	crypto/krb5/src/include/gssrpc/*	OpenVision Technologies, Inc., All Rights Reserved	the terms are in krb5's NOTICE; the user accepted these files
+OpenVision	crypto/krb5/src/kadmin/*	OpenVision Technologies, Inc., All Rights Reserved	the terms are in krb5's NOTICE; the user accepted these files
+OpenVision	crypto/krb5/src/lib/kadm5/*	OpenVision Technologies, Inc., All Rights Reserved	the terms are in krb5's NOTICE; the user accepted these files
+OpenVision	crypto/krb5/src/lib/rpc/*	OpenVision Technologies, Inc., All Rights Reserved	the terms are in krb5's NOTICE; the user accepted these files
+OpenVision	crypto/krb5/src/plugins/kdb/db2/*	OpenVision Technologies, Inc., All Rights Reserved	the terms are in krb5's NOTICE; the user accepted these files
+LicenseRef-public-domain	crypto/krb5/src/lib/gssapi/generic/gssapi_alloc.h	To the extent possible under law, Painless Security, LLC has waived all copyright and related or neighboring rights	CC0's words
+LicenseRef-g10	crypto/krb5/src/plugins/preauth/pkinit/pkcs11.h	the author gives unlimited permission to copy and/or distribute it, with or without modifications, as long as this notice is preserved	g10 Code's PKCS #11 header
+LicenseRef-MIT-SIPB	crypto/krb5/src/util/et/*	For copyright and distribution info, see the documentation supplied with this package	com_err: the documentation is com_err.texinfo, with the same permission as mit-sipb-copyright.h
+Unicode-3.0	share/*def*	The data is obtained from the CLDR project	locales, from CLDR (tools/tools/locale/Makefile: 48.2)
+LicenseRef-Unicode-mapping	share/i18n/*	freely use the information supplied ... in the creation of products supporting	character tables of the 1990s; only what is made from them, which the user accepted
+Unicode-3.0	share/i18n/csmapper/BIG5/*HKSCS*	Name: Unihan database ... Unicode version: 5.1.0 ... For terms of use, see <http://www.unicode.org/terms_of_use.html>	unihan.md has why
+Unicode-3.0	share/i18n/csmapper/CNS/*	Name: Unihan database ... Unicode version: 5.0.0 ... For terms of use, see <http://www.unicode.org/terms_of_use.html>	unihan.md has why
+Unicode-3.0	share/i18n/csmapper/GB/*ISO-IR-165EXT*	Name: Unihan database ... Unicode version: 5.0.0 ... For terms of use, see <http://www.unicode.org/terms_of_use.html>	unihan.md has why
+LicenseRef-Project-X0213	share/i18n/csmapper/*	You can use, modify, distribute this table freely	JIS X 0213
+LicenseRef-public-domain	share/i18n/csmapper/BIG5/*	License: Public Domain	Big5 tables
+CC0-1.0	contrib/libarchive/libarchive/archive_blake2*	You may use this under the terms of the CC0, the OpenSSL Licence, or the Apache Public License 2.0, at your option	BLAKE2
+LicenseRef-public-domain	lib/libc/db/man/dbm.3	No copyright is claimed	Tim Singletary
+LicenseRef-public-domain	share/man/man3/CMSG_DATA.3	Public domain, July 3, 2005	OpenBSD
+LicenseRef-public-domain	sys/sys/fnv_hash.h	This file is placed in the public domain by Peter Wemm	
+LicenseRef-public-domain	sys/crypto/skein/*	This algorithm and source code is released to the public domain	Doug Whiting
+LicenseRef-public-domain	crypto/openssh/crypto_api.h	Assembled from generated headers and source files by Markus Friedl. Placed in the public domain	Friedl
+LicenseRef-public-domain	crypto/openssh/openbsd-compat/charclass.h	Public domain, 2008, Todd C. Miller	Miller
+LicenseRef-public-domain	crypto/openssh/openbsd-compat/sha1.h	By Steve Reid <steve@edmweb.com> 100% Public Domain	Reid
+LicenseRef-public-domain	crypto/openssh/poly1305.[ch]	Public Domain poly1305 from Andrew Moon	Moon
+LicenseRef-public-domain	crypto/openssh/sntrup761.c	Public Domain, Authors: - Daniel J. Bernstein	Bernstein, Chuengsatiansup, Lange, van Vredendaal
+LicenseRef-public-domain	contrib/ldns/sha1.c	100% Public Domain	Steve Reid
+LicenseRef-public-domain	contrib/unbound/util/storage/lookup3.c	by Bob Jenkins, May 2006, Public Domain	
+BSD-2-Clause AND LicenseRef-public-domain	crypto/krb5/src/lib/krb5/rcache/rc_base.c	derived from public domain code contributed by Daniel J. Bernstein	Bernstein's code, with krb5's own around it, under krb5's NOTICE
+LicenseRef-public-domain	crypto/krb5/src/util/support/gmt_mktime.c	This code placed in the public domain by Mark W. Eichin	
+LicenseRef-public-domain	lib/libc/secure/stack_protector_compat.c	The file is in public domain	
+LicenseRef-public-domain	lib/libssp_nonshared/libssp_nonshared.c	The file is in public domain	
+LicenseRef-public-domain	lib/libc/gen/pmadvise.c	The contents of this file are in the public domain	
+LicenseRef-public-domain	lib/libz/zopen.c	Public domain stdio wrapper for libz	
+LicenseRef-public-domain	lib/msun/src/w_*.c	Placed into the Public Domain, 1994	J.T. Conklin
+LicenseRef-public-domain	bin/pax/getoldopt.c	placed in the Public Domain for your edification and enjoyment	John Gilmore
+LicenseRef-public-domain	usr.bin/patch/pathnames.h	Placed in the public domain by Todd C. Miller	
+LicenseRef-public-domain	usr.bin/enigma/enigma.c	A public-domain replacement for the UNIX "crypt" command	the whole program
+LicenseRef-public-domain	usr.bin/enigma/enigma.1	enigma itself is distributed in the public domain, this file is also	
+LicenseRef-public-domain	usr.bin/sdiff/sdiff.1	Public domain	Raymond Lai
+LicenseRef-public-domain	share/man/man3/pthread_yield.3	PUBLIC DOMAIN: No Rights Reserved	
+LicenseRef-public-domain	share/man/man4/ida.4	This file is public domain	
+LicenseRef-public-domain	usr.bin/getopt/getopt.c	released by him into the public domain	Henry Spencer
+LicenseRef-public-domain	libexec/rpc.rquotad/rquotad.c	There is no copyright, you can use it as you want	Manuel Bouyer
+LicenseRef-public-domain AND BSD-4-Clause	libexec/bootpd/tools/bootptest/bootptest.c	This program includes software developed by the University of California, Lawrence Berkeley Laboratory and its contributors ... The remainder of this program is public domain	the Regents' notice is in print-bootp.c, which it links
+Apache-2.0	secure/lib/libcrypto/man/*	Licensed under the Apache License 2.0 (the "License")	OpenSSL's manual pages
+LicenseRef-public-domain	contrib/libarchive/libarchive/archive_ppmd*	Igor Pavlov : Public domain	PPMd
+LicenseRef-public-domain	bin/expr/expr.y	Written by Pace Willisson (pace@blitz.com) and placed in the public domain	
+LicenseRef-public-domain	contrib/file/src/apptype.c	Written by Eberhard Mattes and put into the file_public domain	
+BSD-2-Clause AND LicenseRef-public-domain	contrib/jemalloc/include/jemalloc/internal/hash.h	placed into the public domain by Austin Appleby	Appleby's MurmurHash3, with jemalloc's own around it, under contrib/jemalloc/COPYING
+LicenseRef-Keromytis	sys/opencrypto/xform*.h	Permission to use, copy, and modify this software without fee is hereby granted, provided that this entire notice is included in all source code copies	the same author's words, without "with or"
+LicenseRef-Hosokawa	share/man/man4/man4.i386/apm.4	This software may be used, modified, copied, and distributed, in both source and binary form provided that the above copyright and these terms are retained	
+Beerware	usr.bin/file2c/file2c.1	As long as you retain this notice, you can do whatever you want with this file	Poul-Henning Kamp's
+LicenseRef-USC	crypto/krb5/src/clients/ksu/*	WITHIN THAT CONSTRAINT, permission to copy, modify, and distribute this software and its documentation in source and binary forms is hereby granted	the University of Southern California; in krb5's NOTICE
+LicenseRef-Whistle	share/man/man4/ng_pppoe.4	redistribution of this software, in source or object code forms, with or without modifications are expressly permitted by ... Any and all reproductions of the source or object code must include the copyright notice above	"proprietary" is in its prose
+LicenseRef-Whistle	share/man/man4/ng_rfc1490.4	redistribution of this software, in source or object code forms, with or without modifications are expressly permitted by ... Any and all reproductions of the source or object code must include the copyright notice above	"proprietary" is in its prose
+LicenseRef-USC	crypto/krb5/src/clients/ksu/main.c	WITHIN THAT CONSTRAINT, permission to copy, modify, and distribute this software and its documentation in source and binary forms is hereby granted	as above; "not authorized" is about a user
+LicenseRef-USC	crypto/krb5/src/clients/ksu/authorization.c	WITHIN THAT CONSTRAINT, permission to copy, modify, and distribute this software and its documentation in source and binary forms is hereby granted	as above; "not authorized" is about a user

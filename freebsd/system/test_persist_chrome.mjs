@@ -116,7 +116,8 @@ for (const s of steps) {
 	const leave = step.kill === "writing" ? async (kernel, exited) => {
 		if (step.sync && !(await new FullSync(kernel, exited).run({ timeout: 10000 })).ok) return { ok: false, reason: "sync" };
 		const { saves } = disk.stats;
-		await new Promise((r) => setTimeout(r, 4000));
+		const until = Date.now() + 60000;	// killed amid the writing, once some of it is saved
+		do await new Promise((r) => setTimeout(r, 4000)); while (disk.stats.saves < saves + 2 && Date.now() < until);
 		return { ok: disk.stats.saves > saves + 1 && disk.overlayBlocks > before + 100, saves: disk.stats.saves - saves };
 	} :
 		step.kill ? (kernel, exited) => new FullSync(kernel, exited).run({ timeout: 10000 }) : undefined;

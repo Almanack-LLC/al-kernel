@@ -1,0 +1,168 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# License rules for the complete system beside ../root/licenses.tsv, in its
+# format, for files without a notice of their own; inventory.py says what a
+# rule can and cannot cover. Two types are for it alone: object (a path of the
+# object tree) and installed (a path of the image, for files that the
+# installation itself makes).
+# Evidence that starts with @/ is a file of this repository. The rows are read
+# in order, those for one file before those with a pattern.
+#
+# type	glob	license	evidence	note
+component	contrib/libcbor/*	MIT	contrib/libcbor/LICENSE.md	"under the terms of the MIT license. See LICENSE for details"
+component	contrib/ldns/*	BSD-3-Clause	contrib/ldns/LICENSE	"See the file LICENSE for the license"
+component	contrib/unbound/*	BSD-3-Clause	contrib/unbound/LICENSE	"See LICENSE for the license"
+component	contrib/libyaml/*	MIT	contrib/libyaml/License	the license file of the part; for files without a notice
+component	contrib/tcp_wrappers/*	LicenseRef-tcp-wrappers	contrib/tcp_wrappers/DISCLAIMER	Wietse Venema's: use, copy and redistribution "provided that this entire copyright notice is duplicated in all such copies"
+component	contrib/bzip2/*	bzip2-1.0.6	contrib/bzip2/LICENSE	"Please read the WARNING, DISCLAIMER and PATENTS sections in the README file. This program is released under the terms of the license contained in the file LICENSE"
+component	contrib/libsamplerate/*	BSD-2-Clause	contrib/libsamplerate/samplerate.h	"This code is released under 2-clause BSD license"
+component	contrib/openbsm/*	BSD-2-Clause	contrib/openbsm/LICENSE	the license file of the part; for files without a notice
+component	contrib/openpam/*	BSD-3-Clause	contrib/openpam/LICENSE	the license file of the part; for files without a notice
+component	contrib/smbfs/*	BSD-4-Clause	contrib/smbfs/COPYRIGHT	"see COPYRIGHT"
+component	contrib/tcpdump/*	BSD-3-Clause	contrib/tcpdump/LICENSE	the license file of the part; for files without a notice
+component	contrib/libpcap/*	BSD-3-Clause	contrib/libpcap/LICENSE	the license file of the part; for files without a notice
+component	contrib/tcsh/*	BSD-3-Clause	contrib/tcsh/sh.h	the Regents' text in every file with a notice
+component	contrib/file/*	BSD-2-Clause	contrib/file/COPYING	the license file of the part; for files without a notice
+component	contrib/flex/*	BSD-3-Clause	contrib/flex/COPYING	the license file of the part; for files without a notice
+component	contrib/ncurses/*	MIT	contrib/ncurses/COPYING	X11 text
+component	contrib/libedit/*	BSD-3-Clause	contrib/libedit/histedit.h	the license file of the part; for files without a notice
+component	contrib/llvm-project/libcxx/*	Apache-2.0 WITH LLVM-exception	contrib/llvm-project/libcxx/LICENSE.TXT	the license file of the part; for files without a notice
+component	contrib/libcxxrt/*	BSD-2-Clause	contrib/libcxxrt/LICENSE	the license file of the part; for files without a notice
+component	contrib/blocklist/*	BSD-2-Clause	contrib/blocklist/bin/blocklistd.c	The NetBSD Foundation's text in every file with a notice
+component	contrib/dma/*	BSD-3-Clause	contrib/dma/LICENSE	the license file of the part; for files without a notice
+component	contrib/libucl/*	BSD-2-Clause	contrib/libucl/COPYING	the license file of the part; for files without a notice
+component	contrib/gdtoa/*	HPND-style(no SPDX)	contrib/gdtoa/gdtoa.h	Lucent's and AT&T's permission notice
+component	contrib/mandoc/*	ISC	contrib/mandoc/LICENSE	the license file of the part; for files without a notice
+component	contrib/unifdef/*	BSD-2-Clause	contrib/unifdef/unifdef.c	the license file of the part; for files without a notice
+component	contrib/wireguard-tools/*	MIT	contrib/wireguard-tools/wg.c	SPDX "GPL-2.0 OR MIT" in every file with a notice; dual.tsv
+component	contrib/less/*	BSD-2-Clause	contrib/less/LICENSE	files without a notice; dual.tsv has the others
+component	crypto/libecc/*	BSD-2-Clause	crypto/libecc/LICENSE	files without a notice; dual.tsv has the others
+component	sys/contrib/zstd/*	BSD-3-Clause	sys/contrib/zstd/LICENSE	files without a notice; dual.tsv has the others
+component	sys/contrib/zlib/*	Zlib	sys/contrib/zlib/LICENSE	"see copyright notice in zlib.h"
+component	crypto/openssh/*	BSD-2-Clause	crypto/openssh/LICENCE	"all components are under a BSD licence, or a licence more free than that"
+component	crypto/krb5/src/man/*	CC-BY-SA-3.0	crypto/krb5/NOTICE	"Documentation components ... Creative Commons Attribution-ShareAlike 3.0": refused, see leave-out.tsv
+component	crypto/krb5/src/lib/gssapi/mechglue/*	MIT	crypto/krb5/NOTICE	Sun's part of krb5: NOTICE names it with its permission
+component	crypto/krb5/src/lib/gssapi/spnego/*	MIT	crypto/krb5/NOTICE	Sun's part of krb5: NOTICE names it with its permission
+component	crypto/krb5/src/include/iprop*.h	MIT	crypto/krb5/NOTICE	Sun's part of krb5: NOTICE names it with its permission
+component	crypto/krb5/src/include/kdb_log.h	MIT	crypto/krb5/NOTICE	Sun's part of krb5: NOTICE names it with its permission
+component	crypto/krb5/src/kadmin/server/ipropd_svc.c	MIT	crypto/krb5/NOTICE	Sun's part of krb5: NOTICE names it with its permission
+component	crypto/krb5/src/lib/kdb/iprop*	MIT	crypto/krb5/NOTICE	Sun's part of krb5: NOTICE names it with its permission
+component	crypto/krb5/src/lib/kdb/kdb_convert.c	MIT	crypto/krb5/NOTICE	Sun's part of krb5: NOTICE names it with its permission
+component	crypto/krb5/src/lib/kdb/kdb_log.c	MIT	crypto/krb5/NOTICE	Sun's part of krb5: NOTICE names it with its permission
+component	crypto/krb5/src/kprop/kpropd_rpc.c	MIT	crypto/krb5/NOTICE	Sun's part of krb5: NOTICE names it with its permission
+component	crypto/krb5/src/kprop/kproplog.c	MIT	crypto/krb5/NOTICE	Sun's part of krb5: NOTICE names it with its permission
+component	crypto/krb5/src/lib/gssapi/mechglue/mglueP.h	MIT	crypto/krb5/NOTICE	Sun's part of krb5: NOTICE names it with its permission; its own words are a copyright line
+component	crypto/krb5/src/lib/gssapi/mechglue/g_export_name.c	MIT	crypto/krb5/NOTICE	as above
+component	crypto/krb5/src/kadmin/dbutil/kdb5_mkey.c	BSD-2-Clause	crypto/krb5/NOTICE	a copyright line of Sun's alone, and not among the files NOTICE lists for Sun: the license of the whole; "Individual source code files are copyright MIT, ... Sun Microsystems"
+component	crypto/krb5/src/lib/krb5/unicode/*	MIT	crypto/krb5/NOTICE	"Unicode library files in src/lib/krb5/unicode": Computing Research Labs' permission
+component	crypto/krb5/src/plugins/preauth/spake/edwards25519_fiat.h	MIT	crypto/krb5/NOTICE	the fiat-crypto authors' permission
+component	crypto/krb5/src/util/ss/*	LicenseRef-MIT-SIPB	crypto/krb5/src/util/ss/copyright.h	"For copyright info, see copyright.h"
+component	crypto/krb5/src/util/et/*	LicenseRef-MIT-SIPB	crypto/krb5/src/util/et/mit-sipb-copyright.h,crypto/krb5/src/util/et/com_err.texinfo	"For copyright info, see mit-sipb-copyright.h"
+component	crypto/krb5/src/kadmin/dbutil/*	OpenVision	crypto/krb5/NOTICE	NOTICE: OpenVision's terms apply to "kadmin/create", "kadmin/dbutil", "kadmin/passwd", "kadmin/server", "lib/kadm5"
+component	crypto/krb5/src/kadmin/server/*	OpenVision	crypto/krb5/NOTICE	NOTICE: OpenVision's terms apply to "kadmin/create", "kadmin/dbutil", "kadmin/passwd", "kadmin/server", "lib/kadm5"
+component	crypto/krb5/src/lib/kadm5/*	OpenVision	crypto/krb5/NOTICE	NOTICE: OpenVision's terms apply to "kadmin/create", "kadmin/dbutil", "kadmin/passwd", "kadmin/server", "lib/kadm5"
+component	crypto/krb5/src/lib/kdb/adb_err.et	OpenVision	crypto/krb5/NOTICE	the messages of OpenVision's policy database; "permission" is in one
+component	crypto/krb5/*	BSD-2-Clause	crypto/krb5/NOTICE	MIT's license of the whole, at the top of NOTICE; for files without a notice
+component	krb5/*	BSD-2-Clause	crypto/krb5/NOTICE	what FreeBSD keeps of krb5's configuration
+generated	krb5/lib/kadm5*/chpass_util_strings.*	inherit	crypto/krb5/src/lib/kadm5/chpass_util_strings.et	made from this table by krb5's et or ss
+generated	krb5/lib/kadm5*/kadm_err.*	inherit	crypto/krb5/src/lib/kadm5/kadm_err.et	made from this table by krb5's et or ss
+generated	krb5/lib/kdb/adb_err.*	inherit	crypto/krb5/src/lib/kdb/adb_err.et	made from this table by krb5's et or ss
+generated	krb5/lib/kdb/adb_err.c	inherit	crypto/krb5/src/lib/kdb/adb_err.et	as above; "permission" is in a message
+generated	krb5/*/gssapi_err_generic.*	inherit	crypto/krb5/src/lib/gssapi/generic/gssapi_err_generic.et	made from this table by krb5's et or ss
+generated	krb5/*/gssapi_err_krb5.*	inherit	crypto/krb5/src/lib/gssapi/krb5/gssapi_err_krb5.et	made from this table by krb5's et or ss
+generated	krb5/*/asn1_err.*	inherit	crypto/krb5/src/lib/krb5/error_tables/asn1_err.et	made from this table by krb5's et or ss
+generated	krb5/*/k5e1_err.*	inherit	crypto/krb5/src/lib/krb5/error_tables/k5e1_err.et	made from this table by krb5's et or ss
+generated	krb5/*/kdb5_err.*	inherit	crypto/krb5/src/lib/krb5/error_tables/kdb5_err.et	made from this table by krb5's et or ss
+generated	krb5/*/krb5_err.*	inherit	crypto/krb5/src/lib/krb5/error_tables/krb5_err.et	made from this table by krb5's et or ss
+generated	krb5/*/krb524_err.*	inherit	crypto/krb5/src/lib/krb5/error_tables/krb524_err.et	made from this table by krb5's et or ss
+generated	krb5/*/kv5m_err.*	inherit	crypto/krb5/src/lib/krb5/error_tables/kv5m_err.et	made from this table by krb5's et or ss
+generated	krb5/*/import_err.*	inherit	crypto/krb5/src/kadmin/dbutil/import_err.et	made from this table by krb5's et or ss
+generated	krb5/*/ss_err.*	inherit	crypto/krb5/src/util/ss/ss_err.et	made from this table by krb5's et or ss
+generated	krb5/util/ss/std_rqs.c	inherit	crypto/krb5/src/util/ss/std_rqs.ct	made from this table by krb5's et or ss
+generated	krb5/lib/kadmin_common/kadmin_ct.c	inherit	crypto/krb5/src/kadmin/cli/kadmin_ct.ct	made from this table by krb5's et or ss
+generated	krb5/*/ktutil_ct.c	inherit	crypto/krb5/src/kadmin/ktutil/ktutil_ct.ct	made from this table by krb5's et or ss
+generated	krb5/util/compile_et/compile_et	inherit	crypto/krb5/src/util/et/compile_et.sh	made from it
+generated	krb5/*	BSD-2-Clause	crypto/krb5/NOTICE	made by krb5's own programs from its files without a notice
+component	secure/lib/libcrypto/*	Apache-2.0	crypto/openssl/LICENSE.txt	OpenSSL's manual pages, made from its pod files: "Licensed under the Apache License 2.0"
+component	secure/usr.bin/openssl/*	Apache-2.0	crypto/openssl/LICENSE.txt	as above
+generated	tools/build/test-includes/*	BSD-2-Clause	COPYRIGHT	one #include each: the build's check that a header compiles alone; in no program
+freebsd-default	share/*	BSD-2-Clause	COPYRIGHT	as in ../root/licenses.tsv
+freebsd-default	usr.sbin/*	BSD-2-Clause	COPYRIGHT	as above
+freebsd-default	libexec/*	BSD-2-Clause	COPYRIGHT	as above
+freebsd-default	etc/*	BSD-2-Clause	COPYRIGHT	as above
+freebsd-default	secure/*	BSD-2-Clause	COPYRIGHT	as above
+freebsd-default	sys/*	BSD-2-Clause	COPYRIGHT	as above
+object	sbin/init/reroot_seed.embed.pieo	inherit	sbin/init/reroot_seed.embed.s	holds the program reroot_seed, built in the same directory, by .incbin
+component	contrib/libarchive/*	BSD-2-Clause	contrib/libarchive/COPYING	"Except as listed below, all C sources ... are subject to the copyright notice reproduced at the bottom of this file"
+component	contrib/bmake/*	BSD-3-Clause	contrib/bmake/LICENSE	the license file of the part; for files without a notice
+component	contrib/ee/*	BSD-2-Clause	contrib/ee/ee.c	the author's text in the program; for files without a notice
+component	contrib/tnftp/*	BSD-2-Clause	contrib/tnftp/COPYING	the license file of the part; for files without a notice
+component	contrib/tcpdump/print-arista.c	BSD-3-Clause	contrib/tcpdump/LICENSE	a copyright line alone: a contribution to tcpdump
+component	contrib/bzip2/bzip2.1	bzip2-1.0.6	contrib/bzip2/LICENSE	the words are about bzip2 -L
+freebsd-default	usr.bin/login/login.conf	BSD-2-Clause	COPYRIGHT	the word is a capability's name
+freebsd-default	usr.sbin/services_mkdb/services	BSD-2-Clause	COPYRIGHT	a list of ports; the words are services' names
+freebsd-default	include/rpcsvc/rquota.x	BSD-2-Clause	COPYRIGHT	"permission" is in a comment on a status code
+freebsd-default	share/dict/README	BSD-2-Clause	COPYRIGHT	"The 1934 copyright has lapsed" is about the word list
+freebsd-default	share/dict/web2a	LicenseRef-public-domain	share/dict/README	part of web2: "The 1934 copyright has lapsed"
+freebsd-default	share/doc/IPv6/IMPLEMENTATION	BSD-2-Clause	COPYRIGHT	KAME's notes; the word is in advice to programmers
+freebsd-default	share/man/man5/src.conf.5	BSD-2-Clause	COPYRIGHT	made by tools/build/options/makeman; the word is in an option's text
+freebsd-default	share/mk/bsd.sys.mk	BSD-2-Clause	COPYRIGHT	"freely" is in a comment
+freebsd-default	usr.bin/fortune/datfiles/freebsd-tips	BSD-2-Clause	COPYRIGHT	the word is in a tip
+freebsd-default	usr.bin/top/top.h	BSD-2-Clause	COPYRIGHT	"copyright" is a variable
+freebsd-default	sbin/md5/md5.1	BSD-2-Clause	COPYRIGHT	the words are about the first md5 program
+freebsd-default	libexec/bootpd/tools/bootptest/bootptest.8	BSD-4-Clause	contrib/tcpdump/print-bootp.c	it refers to the notice in print-bootp.c
+generated	share/zoneinfo/*	LicenseRef-public-domain	contrib/tzdata/LICENSE	compiled by zic(8) from contrib/tzdata
+generated	share/i18n/esdb/*	BSD-2-Clause	COPYRIGHT,share/i18n/esdb/Makefile.part	made by mkesdb(1) from the short lists there, none of which has a notice
+generated	share/colldef/*	Unicode-3.0	tools/tools/locale/Makefile,@/freebsd/root/locale/cldr-48.2-LICENSE	made by localedef(1) from the CLDR data of another locale's file
+generated	share/colldef_unicode/*	Unicode-3.0	tools/tools/locale/Makefile,@/freebsd/root/locale/cldr-48.2-LICENSE	as above
+generated	share/ctypedef/*	Unicode-3.0	tools/tools/locale/Makefile,@/freebsd/root/locale/cldr-48.2-LICENSE	as above
+generated	share/termcap/*	inherit	share/termcap/termcap	made by cap_mkdb(1)
+generated	etc/termcap/*	inherit	share/termcap/termcap	a part of it
+generated	usr.bin/vi/catalog/*	BSD-3-Clause	contrib/nvi/LICENSE	message catalogs, from nvi's
+generated	usr.bin/gh-bc/*	BSD-2-Clause	contrib/bc/LICENSE.md	message catalogs and texts, from contrib/bc
+generated	usr.bin/ee/*	BSD-2-Clause	usr.bin/ee/Makefile,COPYRIGHT	message catalogs, from usr.bin/ee/nls
+generated	lib/libc/*.cat	BSD-2-Clause	lib/libc/nls/Makefile.inc,COPYRIGHT	message catalogs, from lib/libc/nls
+generated	bin/csh/*	BSD-3-Clause	contrib/tcsh/sh.h	made from contrib/tcsh's sources and message catalogs
+generated	usr.bin/at/at.1	BSD-2-Clause	usr.bin/at/LEGAL	made from at.man; the author's permission to use at "under the BSD license"
+generated	usr.bin/file/*	BSD-2-Clause	contrib/file/COPYING	made from contrib/file
+generated	lib/libmagic/*	BSD-2-Clause	contrib/file/COPYING	made from contrib/file
+generated	lib/libz/zlib.pc	Zlib	sys/contrib/zlib/LICENSE	made from zlib.pc.in
+generated	usr.bin/fortune/datfiles/*	BSD-2-Clause	usr.bin/fortune/datfiles/freebsd-tips	the index strfile(8) makes of it
+generated	lib/libc/libc.ld	BSD-2-Clause	lib/libc/libc.ldscript,COPYRIGHT	a linker script
+generated	lib/libc++/libc++.ld	BSD-2-Clause	lib/libc++/libc++.ldscript,COPYRIGHT	as above
+generated	lib/libcrypt/libcrypt.*ld	BSD-2-Clause	lib/libcrypt/libcrypt.ldscript,COPYRIGHT	as above
+generated	usr.sbin/bsnmpd/*	inherit	contrib/bsnmp/snmp_mibII/mibII_tree.def,contrib/bsnmp/snmp_target/target_tree.def,contrib/bsnmp/snmp_usm/usm_tree.def,contrib/bsnmp/snmp_vacm/vacm_tree.def,contrib/bsnmp/snmpd/tree.def,usr.sbin/bsnmpd/modules/snmp_bridge/bridge_tree.def,usr.sbin/bsnmpd/modules/snmp_hast/hast_tree.def,usr.sbin/bsnmpd/modules/snmp_hostres/hostres_tree.def,usr.sbin/bsnmpd/modules/snmp_lm75/lm75_tree.def,usr.sbin/bsnmpd/modules/snmp_netgraph/netgraph_tree.def,usr.sbin/bsnmpd/modules/snmp_pf/pf_tree.def,usr.sbin/bsnmpd/modules/snmp_wlan/wlan_tree.def	made by gensnmptree(1) from the tables of the daemon and its modules
+generated	lib/libsysdecode/*	inherit	lib/libsysdecode/mkioctls,lib/libsysdecode/mktables,lib/libsysdecode/mklinuxtables	made by them from names in the system's headers
+generated	lib/libunbound/configlexer.c	BSD-3-Clause	contrib/unbound/LICENSE,contrib/flex/COPYING	made by lex from unbound's configlexer.lex
+generated	lib/libypclnt/yppasswd_private*	inherit	usr.sbin/rpc.yppasswdd/yppasswd_private.x	made by rpcgen
+generated	libexec/ypxfr/*	inherit	include/rpcsvc/yp.x	as above
+generated	usr.sbin/yppush/*	inherit	include/rpcsvc/yp.x	as above
+generated	usr.sbin/ypserv/*	inherit	include/rpcsvc/yp.x	as above
+generated	usr.sbin/gssd/*	inherit	sys/kgssapi/gssd.x	as above
+generated	usr.sbin/rpc.tlsclntd/*	inherit	sys/rpc/rpcsec_tls/rpctlscd.x	as above
+generated	usr.sbin/rpc.tlsservd/*	inherit	sys/rpc/rpcsec_tls/rpctlssd.x	as above
+generated	usr.bin/getaddrinfo/tables.h	inherit	usr.bin/getaddrinfo/tables.awk	made by it from names in the system's headers
+generated	usr.bin/lex/*	BSD-3-Clause	contrib/flex/COPYING	made from contrib/flex
+generated	usr.bin/ncurses/*	MIT	contrib/ncurses/COPYING	made by ncurses' MKtermsort.sh
+generated	usr.bin/netstat/nl_*	BSD-2-Clause	usr.bin/netstat/nlist_symbols,COPYRIGHT	made by netstat's Makefile from the list of symbols
+generated	usr.sbin/config/kernconf.c	BSD-2-Clause	usr.sbin/config/kernconf.tmpl,COPYRIGHT	made by file2c(1) from the template
+installed	etc/passwd	inherit	etc/master.passwd	pwd_mkdb(8) makes it, with mkimage.py's user
+installed	etc/master.passwd	inherit	etc/master.passwd	as above
+installed	etc/pwd.db	inherit	etc/master.passwd	as above
+installed	etc/spwd.db	inherit	etc/master.passwd	as above
+installed	etc/group	inherit	etc/group	with mkimage.py's user
+installed	etc/ttys	inherit	sbin/init/ttys	with mkimage.py's console line
+installed	etc/gettytab	inherit	libexec/getty/gettytab	with mkimage.py's entry
+installed	etc/login.conf.db	inherit	usr.bin/login/login.conf	made by cap_mkdb(1)
+installed	var/db/services.db	inherit	usr.sbin/services_mkdb/services	made by services_mkdb(8)
+installed	*/man/mandoc.db	BSD-2-Clause	COPYRIGHT	makewhatis(8)'s index of the names and one-line descriptions of the image's pages
+generated	share/zoneinfo/builddir/tzdata.zi	LicenseRef-public-domain	contrib/tzdata/LICENSE	"This zic input file is in the public domain"
+component	share/colldef/da_DK.ISO8859-1.src	Unicode-3.0	tools/tools/locale/Makefile,@/freebsd/root/locale/cldr-48.2-LICENSE	CLDR data like its neighbours; the word is the name of the copyright sign
+component	share/colldef/da_DK.ISO8859-15.src	Unicode-3.0	tools/tools/locale/Makefile,@/freebsd/root/locale/cldr-48.2-LICENSE	CLDR data like its neighbours; the word is the name of the copyright sign
+component	share/colldef/nb_NO.ISO8859-1.src	Unicode-3.0	tools/tools/locale/Makefile,@/freebsd/root/locale/cldr-48.2-LICENSE	CLDR data like its neighbours; the word is the name of the copyright sign
+component	share/colldef/nb_NO.ISO8859-15.src	Unicode-3.0	tools/tools/locale/Makefile,@/freebsd/root/locale/cldr-48.2-LICENSE	CLDR data like its neighbours; the word is the name of the copyright sign
+generated	lib/libpcap/*	BSD-3-Clause	contrib/libpcap/LICENSE	made from contrib/libpcap's grammar.y.in and scanner.l
+component	share/colldef/nn_NO.ISO8859-1.src	Unicode-3.0	tools/tools/locale/Makefile,@/freebsd/root/locale/cldr-48.2-LICENSE	CLDR data like its neighbours; the word is the name of the copyright sign
+component	share/colldef/nn_NO.ISO8859-15.src	Unicode-3.0	tools/tools/locale/Makefile,@/freebsd/root/locale/cldr-48.2-LICENSE	CLDR data like its neighbours; the word is the name of the copyright sign
+component	contrib/pf/pflogd/pidfile.h	BSD-2-Clause	COPYRIGHT	one declaration under FreeBSD's own tag

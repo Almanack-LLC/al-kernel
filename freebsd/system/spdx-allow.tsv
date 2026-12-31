@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# Licenses allowed in the complete system beside those of
+# ../root/spdx-allow.tsv, in its format. The user allowed adding purely
+# permissive ones that both reviews passed (2026-12-30).
+#
+# type	token	obligation	note
+license	Zlib	mark altered versions; keep the notice in source	zlib
+license	FSFAP	keep the notice	pam_krb5's documentation and portability files
+license	CC0-1.0	none	expat's siphash.h
+license	Unlicense	none	libpkgecc's random number source
+license	Beerware	keep the notice	Poul-Henning Kamp's files; the kernel and the small root allow it file by file
+license	BSD-2-Clause-FreeBSD	reproduce the notice	SPDX's old name for BSD-2-Clause with the FreeBSD Project's disclaimer
+license	Caldera-no-preamble	reproduce the notice; advertising clause	diff3
+license	LicenseRef-Whistle	reproduce the notice and its disclaimer
+license	LicenseRef-Keromytis	keep the notice in source	"use, copy, and modify"; section 2 of the kernel's list has its files too
+license	LicenseRef-Michigan	keep the notice; no use of the name
+license	LicenseRef-Gladman	reproduce the notice
+license	LicenseRef-Gerraty	keep the notice
+license	LicenseRef-Popelka	keep the notice
+license	LicenseRef-Mazieres	keep the notice
+license	LicenseRef-Onions	none	one row of notices.tsv: files the user accepted by name on 2026-12-30
+license	LicenseRef-Yes-Interactive	keep the notice; no endorsement
+license	LicenseRef-Ylonen	mark derived versions; another name if incompatible
+license	LicenseRef-Bison-exception	none	only through the two rows of dual.tsv
+license	bzip2-1.0.6	reproduce the notice; mark altered versions
+license	LicenseRef-tcp-wrappers	keep the notice
+license	OpenVision	reproduce the notice of krb5's NOTICE	SPDX's name; the user accepted it for krb5's files: free use and distribution, OpenVision claims copyright in changed versions, so change none
+license	LicenseRef-MIT-SIPB	reproduce the notice; mark changed versions; no use of the names	krb5's et and ss
+license	LicenseRef-USC	acknowledge the University of Southern California	ksu
+license	LicenseRef-g10	keep the notice	pkcs11.h
+license	LicenseRef-Unicode-mapping	none on what is made from the data	Unicode's older grant for its mapping tables; the user accepted what is made from them on 2026-12-30
+license	LicenseRef-Project-X0213	none
+license	LicenseRef-fdlibm	keep the notice
+license	LicenseRef-Birgmeier	keep the notice
+license	LicenseRef-LeFebvre	keep the notice	one row of notices.tsv: files the user accepted by name on 2026-12-30
+license	LicenseRef-RSA-driver	keep the notice	md5.c, which the user accepted by name on 2026-12-30
+license	LicenseRef-Drehmel	keep the notice
+license	LicenseRef-Rizzo	keep the notice in source
+license	LicenseRef-natd	none
+license	LicenseRef-Rehmet	keep the notice
+license	LicenseRef-gsb-crc32	none
+license	LicenseRef-FSF-unrestricted	none
+license	LicenseRef-McCaughan	keep the notice; mark altered versions
+license	LicenseRef-Mallett	keep the notice
+license	LicenseRef-Hosokawa	keep the notice
+license	Unicode-3.0	reproduce the notice	locales and character tables

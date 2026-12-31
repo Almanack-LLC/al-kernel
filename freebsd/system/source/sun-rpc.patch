@@ -1,0 +1,185 @@
+SPDX-License-Identifier: BSD-2-Clause
+Copyright (C) 2026 Almanack LLC
+
+What build.sh changes in the pinned source, beside the files in files/, which
+replace the ones there, and include/gssapi/gssapi.h, which it removes: libc
+then compiles with the header of MIT krb5, the one that is installed (which has
+gss_pname_to_uid() in gssapi_ext.h).
+
+All of it is Sun's RPC code under its old legend ("not authorized to license
+or distribute it to anyone else except as part of a product"), or with a
+copyright line alone. FreeBSD has most of Sun's RPC under BSD-3-Clause; these
+files are what is left. Not built any more: rpcgen, rpcinfo, rwall, rpc.lockd,
+rpc.rstatd, rpc.rwalld, rpc.ypupdated, clear_locks and tcpdump, and
+in librpcsvc the calls of rnusers.c, rstat.c, rwall.c, secretkey.c, xcrypt.c
+and yp_update.c. libc's auth_time.c now only says that it failed: AUTH_DES then
+goes on without setting its clock by the server's (auth_des.c), as it does when
+the server does not answer. That is a function less, not the same one.
+
+diff --git a/include/rpcsvc/Makefile b/include/rpcsvc/Makefile
+index bc2b74561..137773db5 100644
+--- a/include/rpcsvc/Makefile
++++ b/include/rpcsvc/Makefile
+@@ -2,15 +2,15 @@
+ 
+ RPCCOM=	RPCGEN_CPP=${CPP:Q} rpcgen -C
+ 
+-HDRS= key_prot.h klm_prot.h mount.h nfs_prot.h nlm_prot.h rex.h rnusers.h \
+-      rquota.h rstat.h rwall.h sm_inter.h spray.h yppasswd.h yp.h \
+-      ypxfrd.h ypupdate_prot.h nis.h nis_cache.h nis_callback.h \
++HDRS= key_prot.h klm_prot.h mount.h nfs_prot.h rex.h rnusers.h \
++      rquota.h rstat.h sm_inter.h spray.h yppasswd.h yp.h \
++      ypxfrd.h nis.h nis_callback.h \
+       bootparam_prot.h crypt.h
+-XFILES= bootparam_prot.x key_prot.x klm_prot.x mount.x nfs_prot.x nlm_prot.x \
+-      rex.x rnusers.x rquota.x rstat.x rwall.x sm_inter.x spray.x \
+-      yppasswd.x yp.x ypxfrd.x ypupdate_prot.x nis.x nis_cache.x nis_object.x \
++XFILES= bootparam_prot.x key_prot.x klm_prot.x mount.x nfs_prot.x \
++      rex.x rnusers.x rquota.x rstat.x sm_inter.x spray.x \
++      yppasswd.x yp.x ypxfrd.x nis.x nis_object.x \
+       nis_callback.x crypt.x
+-HFILES= yp_prot.h ypclnt.h nis_db.h nis_tags.h nislib.h
++HFILES= yp_prot.h ypclnt.h nis_tags.h
+ 
+ CLEANFILES+= ${HDRS}
+ 
+diff --git a/include/rpcsvc/nis.x b/include/rpcsvc/nis.x
+index 07a9c48e7..a45de1373 100644
+--- a/include/rpcsvc/nis.x
++++ b/include/rpcsvc/nis.x
+@@ -430,8 +430,6 @@ program  NIS_PROG {
+ %}
+ %#endif
+ %
+-%/* Prototypes, and extern declarations for the NIS library functions. */
+-%#include <rpcsvc/nislib.h>
+ %#endif /* __NIS_RPCGEN_H */
+ %/* EDIT_START */
+ %
+diff --git a/lib/librpcsec_gss/svc_rpcsec_gss.c b/lib/librpcsec_gss/svc_rpcsec_gss.c
+index a15542330..df0c7efc5 100644
+--- a/lib/librpcsec_gss/svc_rpcsec_gss.c
++++ b/lib/librpcsec_gss/svc_rpcsec_gss.c
+@@ -72,6 +72,7 @@
+ #include <sys/queue.h>
+ #include <rpc/rpc.h>
+ #include <rpc/rpcsec_gss.h>
++#include <gssapi/gssapi_ext.h>
+ #include "rpcsec_gss_int.h"
+ 
+ static bool_t	svc_rpc_gss_initialised = FALSE;
+diff --git a/lib/librpcsvc/Makefile b/lib/librpcsvc/Makefile
+index bdd01c91a..3174bae51 100644
+--- a/lib/librpcsvc/Makefile
++++ b/lib/librpcsvc/Makefile
+@@ -6,15 +6,11 @@ PACKAGE=	runtime
+ 
+ LIB=    rpcsvc
+ 
+-RPCSRCS= klm_prot.x mount.x nfs_prot.x nlm_prot.x rex.x rnusers.x \
+-	rquota.x rstat.x rwall.x sm_inter.x spray.x yppasswd.x ypxfrd.x \
+-	ypupdate_prot.x
+-
+-OTHERSRCS=  rnusers.c rstat.c rwall.c
+-SECRPCSRCS= secretkey.c xcrypt.c
++RPCSRCS= klm_prot.x mount.x nfs_prot.x rex.x rnusers.x \
++	rquota.x rstat.x sm_inter.x spray.x yppasswd.x ypxfrd.x
+ 
+ .if ${MK_NIS} != "no"
+-OTHERSRCS+= yp_passwd.c yp_update.c
++OTHERSRCS= yp_passwd.c
+ .endif
+ 
+ RPCCOM=	RPCGEN_CPP=${CPP:Q} rpcgen -C
+@@ -24,7 +20,7 @@ INCDIRS= -I${SYSROOT:U${DESTDIR}}/usr/include/rpcsvc
+ CFLAGS+= -DYP ${INCDIRS}
+ 
+ GENSRCS= ${RPCSRCS:R:S/$/_xdr.c/g}
+-SRCS+= ${GENSRCS} ${OTHERSRCS} ${SECRPCSRCS}
++SRCS+= ${GENSRCS} ${OTHERSRCS}
+ 
+ CLEANFILES+= ${GENSRCS}
+ 
+@@ -37,5 +33,5 @@ WARNS?=	1
+ .x_xdr.c:
+ 	${RPCCOM} -c ${.IMPSRC} -o ${.TARGET}
+ 
+-OBJS=	${RPCSRCS:R:S/$/_xdr.o/g} ${SECRPCSRCS:R:S/$/.o/g} \
++OBJS=	${RPCSRCS:R:S/$/_xdr.o/g} \
+ 	${OTHERSRCS:R:S/$/.o/g}
+diff --git a/libexec/Makefile b/libexec/Makefile
+index 180dd10b5..44d3a6e54 100644
+--- a/libexec/Makefile
++++ b/libexec/Makefile
+@@ -19,9 +19,7 @@ SUBDIR=	${_atf} \
+ 	revnetgroup \
+ 	${_rlogind} \
+ 	rpc.rquotad \
+-	rpc.rstatd \
+ 	rpc.rusersd \
+-	rpc.rwalld \
+ 	rpc.sprayd \
+ 	${_rshd} \
+ 	${_rtld-elf} \
+diff --git a/usr.bin/Makefile b/usr.bin/Makefile
+index 702882c9d..7742774b2 100644
+--- a/usr.bin/Makefile
++++ b/usr.bin/Makefile
+@@ -118,13 +118,11 @@ SUBDIR=	alias \
+ 	resizewin \
+ 	rev \
+ 	revoke \
+-	rpcinfo \
+ 	rs \
+ 	runat \
+ 	rup \
+ 	ruptime \
+ 	rusers \
+-	rwall \
+ 	rwho \
+ 	script \
+ 	sdiff \
+@@ -267,7 +265,6 @@ SUBDIR.${MK_TOOLCHAIN}+=	indent
+ SUBDIR.${MK_TOOLCHAIN}+=	lex
+ SUBDIR.${MK_TOOLCHAIN}+=	lorder
+ SUBDIR.${MK_TOOLCHAIN}+=	mkstr
+-SUBDIR.${MK_TOOLCHAIN}+=	rpcgen
+ SUBDIR.${MK_TOOLCHAIN}+=	unifdef
+ SUBDIR.${MK_TOOLCHAIN}+=	xstr
+ SUBDIR.${MK_TOOLCHAIN}+=	yacc
+diff --git a/usr.sbin/Makefile b/usr.sbin/Makefile
+index 3d3a8443a..415ab58a6 100644
+--- a/usr.sbin/Makefile
++++ b/usr.sbin/Makefile
+@@ -11,7 +11,6 @@ SUBDIR=	adduser \
+ 	chown \
+ 	chroot \
+ 	ckdist \
+-	clear_locks \
+ 	crashinfo \
+ 	cron \
+ 	ctld \
+@@ -70,7 +69,6 @@ SUBDIR=	adduser \
+ 	rarpd \
+ 	rmt \
+ 	rpcbind \
+-	rpc.lockd \
+ 	rpc.statd \
+ 	rpc.umntall \
+ 	rtprio \
+@@ -88,7 +86,6 @@ SUBDIR=	adduser \
+ 	syslogd \
+ 	sysrc \
+ 	tcpdrop \
+-	tcpdump \
+ 	tcpsso \
+ 	traceroute \
+ 	trim \
+@@ -173,7 +170,6 @@ SUBDIR.${MK_NETGRAPH}+=	flowctl
+ SUBDIR.${MK_NETGRAPH}+=	ngctl
+ SUBDIR.${MK_NETGRAPH}+=	nghook
+ SUBDIR.${MK_NIS}+=	rpc.yppasswdd
+-SUBDIR.${MK_NIS}+=	rpc.ypupdated
+ SUBDIR.${MK_NIS}+=	rpc.ypxfrd
+ SUBDIR.${MK_NIS}+=	ypbind
+ SUBDIR.${MK_NIS}+=	ypldap

@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# Files of the complete system that offer the GPL as one of several licenses,
+# and the license they are used under here. The user allowed this on
+# 2026-12-30: the BSD or MIT side of a dual license, and the exception of
+# Bison's parser skeleton for the two files at the end. inventory.py uses a
+# row only for a file that has the row's exact words of offer or, where the
+# column says SPDX, whose tag names the license as one of its choices. A file
+# under the GPL alone stays refused, and so does an offer that no row has.
+#
+# path	license used	offer	evidence	note
+sys/contrib/zstd/*	BSD-3-Clause	licensed under both the BSD-style license (found in the LICENSE file in the root directory of this source tree) and the GPLv2 (found in the COPYING file in the root directory of this source tree). You may select, at your option, one of the above-listed licenses	sys/contrib/zstd/LICENSE	"You may select, at your option, one of the above-listed licenses"; tar(1), pkg(8), gzip(1) and grep(1) read zstd
+crypto/libecc/*	BSD-2-Clause	This software is licensed under a dual BSD and GPL v2 license. See LICENSE file at the root folder of the project	crypto/libecc/LICENSE	"you may do so under either license"; pkg(8) checks signatures with it
+contrib/less/*	BSD-2-Clause	You may distribute under the terms of either the GNU General Public License or the Less License, as specified in the README file	contrib/less/LICENSE	
+contrib/less/*	BSD-2-Clause	under the terms of either (1) the GNU General Public License as published by the Free Software Foundation; or (2) the Less License	contrib/less/LICENSE	
+contrib/wireguard-tools/*	MIT	SPDX	contrib/wireguard-tools/wg.c	SPDX "GPL-2.0 OR MIT"
+contrib/pam-krb5/*	BSD-3-Clause	SPDX	contrib/pam-krb5/LICENSE	"BSD-3-clause or GPL-1+"
+lib/libpam/modules/pam_krb5/module_options.c	BSD-3-Clause	SPDX	contrib/pam-krb5/LICENSE	FreeBSD's copy of a pam-krb5 file, the same line
+crypto/krb5/src/util/verto/ev*.[ch]	BSD-2-Clause	Alternatively, the contents of this file may be used under the terms of the GNU General Public License ("GPL") version 2 or any later version, in which case the provisions of the GPL are applicable instead of the above	crypto/krb5/src/util/verto/ev.c	
+contrib/libpcap/ieee80211.h	BSD-3-Clause	Alternatively, this software may be distributed under the terms of the GNU General Public License ("GPL") version 2 as published by the Free Software Foundation	contrib/libpcap/ieee80211.h	
+sys/netipsec/ah_var.h	LicenseRef-Keromytis	You may use this code under the GNU public license if you so wish	sys/netipsec/ah_var.h	
+sys/netipsec/esp_var.h	LicenseRef-Keromytis	You may use this code under the GNU public license if you so wish	sys/netipsec/esp_var.h	
+sys/netipsec/xform.h	LicenseRef-Keromytis	You may use this code under the GNU public license if you so wish	sys/netipsec/xform.h	
+sys/net/altq/altq_codel.h	BSD-3-Clause	Alternatively, provided that this notice is retained in full, this software may be distributed under the terms of the GNU General Public License ("GPL") version 2, in which case the provisions of the GPL apply INSTEAD OF those given above	sys/net/altq/altq_codel.h	
+sys/cam/scsi/scsi_enc.h	BSD-2-Clause	SPDX	sys/cam/scsi/scsi_enc.h	SPDX "(BSD-2-Clause OR GPL-2.0)"
+sys/cam/scsi/scsi_ses.h	BSD-2-Clause	SPDX	sys/cam/scsi/scsi_ses.h	as above
+usr.sbin/sesutil/eltsub.[ch]	BSD-3-Clause	Alternatively, this software may be distributed under the terms of the the GNU Public License ("GPL")	usr.sbin/sesutil/eltsub.c	"Alternatively, ..."; its BSD text has the endorsement clause
+usr.sbin/sesutil/eltsub.[ch]	BSD-3-Clause	Alternatively, this software may be distributed under the terms of the GNU Public License ("GPL")	usr.sbin/sesutil/eltsub.c	"Alternatively, ..."; its BSD text has the endorsement clause
+sbin/hastd/lzf.[ch]	BSD-2-Clause	Alternatively, the contents of this file may be used under the terms of the GNU General Public License ("GPL") version 2 or any later version, in which case the provisions of the GPL are applicable instead of the above	sbin/hastd/lzf.c	
+sys/crypto/openssl/aarch64/*.S	Apache-2.0	The module is, however, dual licensed under OpenSSL and CRYPTOGAMS licenses depending on where you obtain it	crypto/openssl/LICENSE.txt	
+share/misc/pci_vendors	BSD-3-Clause	This file can be distributed under either the GNU General Public License (version 2 or higher) or the 3-clause BSD License	share/misc/pci_vendors	
+share/man/man4/pvscsi.4	BSD-2-Clause	SPDX	share/man/man4/pvscsi.4	SPDX "(BSD-2-Clause OR GPL-2.0)"
+contrib/unbound/util/configparser.h	LicenseRef-Bison-exception	As a special exception, you may create a larger work that contains part or all of the Bison parser skeleton and distribute that work under terms of your choice	contrib/unbound/util/configparser.h	
+crypto/krb5/src/lib/krb5/krb/deltat.c	LicenseRef-Bison-exception	As a special exception, you may create a larger work that contains part or all of the Bison parser skeleton and distribute that work under terms of your choice	crypto/krb5/src/lib/krb5/krb/x-deltat.y	

@@ -1,0 +1,169 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Almanack LLC
+#
+# What the image has otherwise than the official base.txz, beside what
+# FreeBSD's list of optional files explains (compare.py).
+#
+# kind	path	reason
+extra	etc/fstab	the layer (layer/, mkimage.py)
+extra	etc/rc.conf	the layer
+extra	etc/resolv.conf	the layer
+extra	usr/local/*	the layer: fbsd-ttyd, its rc script and the console login; directories
+extra	home	the layer: the user's home
+extra	home/*	the layer: usr/share/skel's files
+extra	usr/lib/debug	WITHOUT_DEBUG_FILES: the empty directories stay; the official build ships them in base-dbg.txz
+extra	usr/lib/debug/*	as above
+extra	usr/share/man/man3/freebsd__*	the official freebsd::*: WITHOUT_MANCOMPRESS installs a page with MANSRC under its source file's name
+extra	usr/share/man/man8/pam-krb5.8	as above, pam_krb5.8
+changed	bin/rmail	WITHOUT_SENDMAIL: a link to mailwrapper(8)
+missing	usr/tests*	WITHOUT_TESTS
+missing	rescue*	WITHOUT_RESCUE: for a system whose disk is damaged; here the page has Reset
+missing	usr/lib32*	WITHOUT_LIB32
+missing	*ld-elf32.so.1*	WITHOUT_LIB32
+missing	usr/bin/ldd32	WITHOUT_LIB32
+missing	*/ldd32.1	WITHOUT_LIB32
+missing	etc/mtree/BSD.lib32.dist	WITHOUT_LIB32
+missing	etc/mtree/BSD.tests.dist	WITHOUT_TESTS
+missing	var/db/etcupdate*	etcupdate(8)'s copy of /etc for source upgrades; the release build makes it after distribution, and this system is replaced as a whole
+missing	sys	a link to usr/src/sys, which the release build makes; there is no usr/src
+missing	boot/brand*	WITHOUT_BOOT: the boot loader; the kernel is not started from this disk
+missing	boot/efi.4th	WITHOUT_BOOT
+missing	boot/gptboot.efi	WITHOUT_BOOT
+missing	boot/loader*	WITHOUT_BOOT
+missing	boot/logo-*	WITHOUT_BOOT
+missing	boot/lua/*	WITHOUT_BOOT
+missing	boot/images/*	WITHOUT_BOOT
+missing	boot/fonts/*	WITHOUT_BOOT
+missing	*/man/man3/libsa.3	WITHOUT_BOOT
+missing	*/man/man5/loader.conf.lua.5	WITHOUT_BOOT
+missing	*/man/man8/boot1.efi.8	WITHOUT_BOOT
+missing	*/man/man8/gptboot.efi.8	WITHOUT_BOOT
+missing	*/man/man8/loader*.8	WITHOUT_BOOT
+missing	*/man/man8/*.lua.8	WITHOUT_BOOT
+missing	boot/firmware/iwm*	WITHOUT_SOURCELESS: firmware
+missing	usr/share/vt/*	WITHOUT_VT: fonts and keymaps of a graphics console
+missing	usr/bin/vtfontcvt	WITHOUT_VT
+missing	*/man/man8/vtfontcvt.8	WITHOUT_VT
+missing	*/man/man1/mkfilters.1	WITHOUT_EXAMPLES
+missing	etc/devd/bluetooth.conf	WITHOUT_BLUETOOTH
+missing	*virtual_bt_speaker*	WITHOUT_BLUETOOTH
+missing	etc/kyua/kyua.conf	WITHOUT_TESTS_SUPPORT, which WITHOUT_TESTS and WITHOUT_GOOGLETEST bring
+missing	usr/bin/kyua	as above
+missing	*/kyua/*	as above
+missing	*/man/man?/kyua*	as above
+missing	usr/include/atf-c*	as above
+missing	usr/lib/libprivateatf-c*	as above
+missing	usr/libexec/atf*	as above
+missing	usr/share/atf/*	as above
+missing	usr/share/doc/atf/*	as above
+missing	usr/share/doc/pjdfstest/README	as above
+missing	usr/share/mk/*.test*.mk	as above
+missing	*/man/man?/[Aa][Tt][Ff]*	as above
+missing	*/man/man7/tests.7	as above
+missing	usr/lib/libxo/encoder/test.enc	as above
+missing	etc/mail/*	WITHOUT_SENDMAIL
+missing	usr/lib/libmilter.so.6	WITHOUT_SENDMAIL
+missing	var/spool/mqueue	WITHOUT_SENDMAIL
+missing	etc/rc.d/ntpdate	WITHOUT_NTP
+missing	*/man/man8/sntp.8	WITHOUT_NTP
+missing	etc/periodic/daily/*-zfs	WITHOUT_ZFS
+missing	*zfs*	WITHOUT_ZFS
+missing	*zpool*	WITHOUT_ZFS
+missing	*zstream*	WITHOUT_ZFS
+missing	*zinject*	WITHOUT_ZFS
+missing	usr/include/zutil_import.h	WITHOUT_ZFS
+missing	*/libicp*	WITHOUT_ZFS
+missing	*/libspl.*	WITHOUT_ZFS
+missing	*/libzdb.*	WITHOUT_ZFS
+missing	*/libzutil.*	WITHOUT_ZFS
+missing	*/libtpool.*	WITHOUT_ZFS
+missing	usr/include/*zdb.h	WITHOUT_ZFS
+missing	usr/include/be.h	WITHOUT_ZFS
+missing	usr/include/thread_pool_impl.h	WITHOUT_ZFS
+missing	*/man/man4/spl.4	WITHOUT_ZFS
+missing	*/man/man7/vdevprops.7	WITHOUT_ZFS
+missing	*/man/man1/zhack.1	WITHOUT_ZFS
+missing	*/man/man1/ztest.1	WITHOUT_ZFS
+missing	usr/include/*nvpair.h	WITHOUT_CDDL
+missing	usr/lib/libuutil.*	WITHOUT_CDDL
+missing	usr/include/*dtrace.h	WITHOUT_DTRACE
+missing	usr/include/sys/ctf_api.h	WITHOUT_CTF
+missing	*/man/man1/ctf*	WITHOUT_CTF
+missing	*/man/man5/ctf.5	WITHOUT_CTF
+missing	usr/lib/dtrace/regs_aarch64.d	WITHOUT_DTRACE
+missing	*/man/man4/dt*	WITHOUT_DTRACE
+missing	*/man/man1/dwatch.1	WITHOUT_DTRACE
+missing	*bnxtre*	WITHOUT_OFED
+missing	*irdma*	WITHOUT_OFED
+missing	usr/include/rdma/*	WITHOUT_OFED
+missing	*mlx5io*	WITHOUT_MLX5TOOL
+missing	*mlx5tool*	WITHOUT_MLX5TOOL
+missing	*cxgbetool*	WITHOUT_CXGBETOOL
+missing	usr/include/opencsd/*	WITHOUT_PMC
+missing	usr/lib/libprivateopencsd.*	WITHOUT_PMC
+missing	*/man/man3/pmc.*	WITHOUT_PMC
+missing	usr/bin/CC	WITHOUT_CLANG: a compiler comes by pkg
+missing	usr/bin/c++	WITHOUT_CLANG
+missing	usr/bin/cc	WITHOUT_CLANG
+missing	usr/bin/cpp	WITHOUT_CLANG
+missing	usr/bin/clang-scan-deps	WITHOUT_CLANG
+missing	*/man/man1/CC.1	WITHOUT_CLANG
+missing	*/man/man1/c++.1	WITHOUT_CLANG
+missing	*/man/man1/cc.1	WITHOUT_CLANG
+missing	*/man/man1/cpp.1	WITHOUT_CLANG
+missing	usr/lib/clang/21/lib/freebsd/*	WITHOUT_CLANG
+missing	usr/lib/libprivateclang.*	WITHOUT_CLANG
+missing	usr/lib/libprivatellvm.*	WITHOUT_CLANG
+missing	usr/lib/libprivatelldb.*	WITHOUT_LLDB
+missing	usr/bin/ld	WITHOUT_LLD
+missing	*/man/man1/ld*.1	WITHOUT_LLD
+missing	*c++filt*	WITHOUT_LLVM_BINUTILS
+missing	*/llvm-*	WITHOUT_LLVM_BINUTILS
+missing	*objdump*	WITHOUT_LLVM_BINUTILS
+missing	*bhyve*	WITHOUT_BHYVE
+missing	*vmmapi*	WITHOUT_BHYVE
+missing	usr/include/dev/vmm/*	WITHOUT_BHYVE
+missing	usr/libexec/hyperv/*	WITHOUT_HYPERV
+missing	*/man/man8/hv_vss_daemon.8	WITHOUT_HYPERV
+missing	usr/include/efivar*	WITHOUT_EFI
+missing	usr/lib/libefivar.*	WITHOUT_EFI
+missing	usr/sbin/efi*	WITHOUT_EFI
+missing	*/man/man?/*efi*	WITHOUT_EFI
+missing	*/man/man8/fdformat.8	WITHOUT_FLOPPY
+missing	usr/sbin/sade	WITHOUT_BSDINSTALL
+missing	usr/share/bsdinstall*	WITHOUT_BSDINSTALL
+missing	*wlanstat*	WITHOUT_WIRELESS
+missing	*/man/man3/freebsd::*	here freebsd__*
+missing	*/man/man8/pam_krb5.8	here pam-krb5.8
+missing	usr/bin/rpcgen	source/sun-rpc.patch: Sun's old license
+missing	*/man/man1/rpcgen.1	source/sun-rpc.patch: Sun's old license
+missing	*/man/man8/rpcinfo.8	source/sun-rpc.patch: Sun's old license
+missing	usr/bin/rpcinfo	source/sun-rpc.patch: Sun's old license
+missing	usr/bin/rwall	source/sun-rpc.patch: Sun's old license
+missing	usr/sbin/rpc.lockd	source/sun-rpc.patch: Sun's old license
+missing	usr/sbin/clear_locks	source/sun-rpc.patch: Sun's old license
+missing	usr/sbin/rpc.ypupdated	source/sun-rpc.patch: Sun's old license
+missing	usr/sbin/tcpdump	source/sun-rpc.patch: Sun's old license
+missing	usr/libexec/rpc.rstatd	source/sun-rpc.patch: Sun's old license
+missing	usr/libexec/rpc.rwalld	source/sun-rpc.patch: Sun's old license
+missing	*/man/man1/rwall.1	source/sun-rpc.patch: Sun's old license
+missing	*/man/man1/tcpdump.1	source/sun-rpc.patch: Sun's old license
+missing	*/man/man8/lockd.8	source/sun-rpc.patch: Sun's old license
+missing	*/man/man8/rpc.lockd.8	source/sun-rpc.patch: Sun's old license
+missing	*/man/man8/clear_locks.8	source/sun-rpc.patch: Sun's old license
+missing	*/man/man8/rpc.rstatd.8	source/sun-rpc.patch: Sun's old license
+missing	*/man/man8/rpc.rwalld.8	source/sun-rpc.patch: Sun's old license
+missing	usr/include/rpcsvc/nis_cache.[hx]	source/sun-rpc.patch: Sun's old license
+missing	usr/include/rpcsvc/nis_db.h	source/sun-rpc.patch: Sun's old license
+missing	usr/include/rpcsvc/nislib.h	source/sun-rpc.patch: Sun's old license
+missing	usr/include/rpcsvc/nlm_prot.[hx]	source/sun-rpc.patch: Sun's old license
+missing	usr/include/rpcsvc/rwall.[hx]	source/sun-rpc.patch: Sun's old license
+missing	usr/include/rpcsvc/ypupdate_prot.[hx]	source/sun-rpc.patch: Sun's old license
+missing	usr/sbin/ipfwpcap	source/parts.patch: a license that does not permit enough, or uncertain sources
+missing	*/man/man8/ipfwpcap.8	source/parts.patch: a license that does not permit enough, or uncertain sources
+missing	usr/lib/*pam_passwdqc*	source/parts.patch: a license that does not permit enough, or uncertain sources
+missing	*/man/man8/pam_passwdqc.8	source/parts.patch: a license that does not permit enough, or uncertain sources
+missing	usr/include/netinet/ipf_rb.h	WITHOUT_IPFILTER: its license lets nobody change the terms; the kernel has no IPFilter
+missing	usr/include/netinet/radix_ipf.h	WITHOUT_IPFILTER: its license lets nobody change the terms; the kernel has no IPFilter
+missing	*/man/man5/ipmon.5	WITHOUT_IPFILTER: its license lets nobody change the terms; the kernel has no IPFilter
+missing	usr/include/netinet/ip_dstlist.h	WITHOUT_IPFILTER: as above
