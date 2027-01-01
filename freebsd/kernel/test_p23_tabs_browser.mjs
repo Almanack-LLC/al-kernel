@@ -36,11 +36,12 @@
 //   node test_p23_tabs_browser.mjs [--bundle DIR] [--no-tabs] [--out FILE]
 
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { guestOf, testedOf } from "./guest_profile.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 function getFlag(flag) {
@@ -49,9 +50,10 @@ function getFlag(flag) {
 }
 const noTabs = process.argv.includes("--no-tabs");
 const bundleRoot = path.resolve(getFlag("--bundle") ?? path.join(HERE, noTabs ? "out/release-candidate" : "out/release-candidate-interactive"));
+const GUEST = guestOf(bundleRoot);
 const outJson = path.resolve(getFlag("--out") ?? path.join(HERE, `out/p2/p23_tabs_browser${noTabs ? "_minimal" : ""}_result.json`));
 const chromeBin = process.env.CHROME_BIN || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const deadline = Date.now() + Number(process.env.FBSD_NSH_TIMEOUT_MS ?? 120000);
+const deadline = Date.now() + Number(process.env.FBSD_NSH_TIMEOUT_MS ?? (GUEST.system ? 600000 : 120000));
 
 const tmpDir = mkdtempSync(path.join(os.tmpdir(), "fbsd-p23-tabs-"));
 const httpErrors = [];
@@ -59,7 +61,6 @@ const { createBundleServer } = await import(pathToFileURL(path.join(bundleRoot, 
 const { server } = createBundleServer({ bundleRoot, onRequest: (r) => { if (r.status >= 400 && r.path !== "/favicon.ico") httpErrors.push(r); } });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const origin = `http://127.0.0.1:${server.address().port}`;
-const sha = (p) => createHash("sha256").update(readFileSync(p)).digest("hex");
 
 const child = spawn(chromeBin, [
 	"--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
@@ -139,7 +140,7 @@ try {
 		await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers });
 		await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers });
 	};
-	const line = async (s) => { await page.send("Input.insertText", { text: s }); await key("Enter", "Enter", 13); };
+	const line = async (s) => { if (s) await page.send("Input.insertText", { text: s }); await key("Enter", "Enter", 13); };
 	const ctrlC = async () => {
 		await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Control", code: "ControlLeft", modifiers: 2, windowsVirtualKeyCode: 17 });
 		await key("c", "KeyC", 67, 2);
@@ -147,11 +148,12 @@ try {
 	};
 	const PLUS = '[aria-label="New terminal"]';
 	const CON = "FreeBSD console";
+	const PROMPT = GUEST.tabPrompt.replace(/\$/g, "\\$&"), AT_PROMPT = new RegExp(`${PROMPT}$`);
 
 	await waitFor("the tab bar", async () => (await attr(PLUS, "aria-disabled")) !== undefined);
 	checks.plus_disabled_early = (await attr(PLUS, "aria-disabled")) === "true";
-	await waitText(CON, /Enter full pathname of shell or RETURN/, 60000);
-	await key("Enter", "Enter", 13);
+	await waitText(CON, GUEST.ready, GUEST.bootMs);
+	await line(GUEST.start);
 	// The prompt, possibly followed by kernel messages printed after it.
 	await waitText(CON, /\n#(?:\n\[\s*\d+\.\d+\] [^\n]*)*$/, 30000);
 	const tPrompt = Date.now();
@@ -169,7 +171,7 @@ try {
 
 		let t0 = Date.now();
 		await click(PLUS);
-		await waitText("FreeBSD sh 1", /#$/, 15000);
+		await waitText("FreeBSD sh 1", AT_PROMPT, 15000);
 		got.open_ms = Date.now() - t0;
 		const tl = await tabs();
 		checks.open = JSON.stringify(tl) === JSON.stringify([["console", false], ["sh 1", true]]) && (await focused()) === "FreeBSD sh 1";
@@ -188,7 +190,7 @@ try {
 
 		t0 = Date.now();
 		await click(PLUS);
-		await waitText("FreeBSD sh 2", /#$/, 15000);
+		await waitText("FreeBSD sh 2", AT_PROMPT, 15000);
 		got.open2_ms = Date.now() - t0;
 		await line("echo ID2_$$_");
 		const id2 = await waitText("FreeBSD sh 2", /\nID2_(\d+)_\n/);
@@ -198,7 +200,7 @@ try {
 		await line('/bin/sh -c "while :; do :; done"');
 		await sleep(700);
 		await ctrlC();
-		await waitText("FreeBSD sh 2", /\^C\n#$/, 10000);
+		await waitText("FreeBSD sh 2", new RegExp(`\\^C\\n${PROMPT}$`), 10000);
 		await line("echo AFTER_$?_");
 		got.interrupt = (await waitText("FreeBSD sh 2", /\nAFTER_(\d+)_\n/))[1];
 		checks.interrupt = got.interrupt === "130";
@@ -238,7 +240,7 @@ try {
 		got.quick_close = (await tabs()).map(([l]) => l);
 		await click(PLUS);
 		const last = (await waitFor("the next tab", async () => (await tabs())[1], 5000))[0];
-		await waitText(`FreeBSD ${last}`, /#$/, 15000);
+		await waitText(`FreeBSD ${last}`, AT_PROMPT, 15000);
 		await line("echo Q_$((6*7))");
 		await waitText(`FreeBSD ${last}`, /\nQ_42\n/);
 		checks.quick_close = got.quick_close.length === 1;
@@ -248,9 +250,9 @@ try {
 		// Another daemon, whose "shell" is uname. The session's output and end come together.
 		await click('[role=tab][aria-label="console"]');
 		await waitFor("console focus", async () => (await focused()) === CON, 5000);
-		await line('trap "" TERM; kill -TERM -1');
+		await line(GUEST.system ? GUEST.root("service fbsd_ttyd stop") : 'trap "" TERM; kill -TERM -1');
 		await waitFor("no fbsd-ttyd", async () => (await attr(PLUS, "aria-disabled")) === "true", 10000);
-		await line("/usr/sbin/fbsd-ttyd -s /usr/bin/uname </dev/null >/dev/null 2>&1 &");
+		await line(GUEST.system ? GUEST.root("daemon -f /usr/local/sbin/fbsd-ttyd -s /usr/bin/uname") : "/usr/sbin/fbsd-ttyd -s /usr/bin/uname </dev/null >/dev/null 2>&1 &");
 		await waitFor("the other fbsd-ttyd", async () => (await attr(PLUS, "aria-disabled")) !== "true", 10000);
 		got.exits_at_once = 0;
 		for (let i = 0; i < 10; i++) {
@@ -263,7 +265,7 @@ try {
 
 		// A stopped daemon keeps its connection and answers no open.
 		await click('[role=tab][aria-label="console"]');
-		await line("kill -STOP -1; echo STOPPED_$?_");
+		await line(`${GUEST.system ? GUEST.root("pkill -STOP fbsd-ttyd") : "kill -STOP -1"}; echo STOPPED_$?_`);
 		await waitText(CON, /\nSTOPPED_0_\n/);
 		await click(PLUS);
 		await waitFor("the tab that waits", async () => (await tabs()).length === 2, 5000);
@@ -273,8 +275,8 @@ try {
 		await waitFor("console focus", async () => (await focused()) === CON, 5000);
 	}
 
-	await line("kill -USR2 1");
-	await waitFor("halt status", async () => /exited: halt \(code 0\)/.test(await ev("document.body.innerText")), 60000);
+	await line(GUEST.halt);
+	await waitFor("halt status", async () => /exited: halt \(code 0\)/.test(await ev("document.body.innerText")), GUEST.haltMs);
 	checks.halt = true;
 	if (!noTabs) {
 		const t0 = Date.now();
@@ -297,8 +299,7 @@ for (const n of names) checks[n] = checks[n] === true;
 const report = {
 	test: noTabs ? "p23_tabs_browser_minimal" : "p23_tabs_browser",
 	bundle: bundleRoot,
-	kernel_sha256: sha(path.join(bundleRoot, "kernel32.wasm")),
-	initrd_sha256: sha(path.join(bundleRoot, "initrd.tar")),
+	...testedOf(bundleRoot),
 	note: "CDP-synthesized mouse and keyboard in headless desktop Chromium; terminal text read from the NSH DOM.",
 	passed: !error && names.every((n) => checks[n]),
 	checks, got, error,

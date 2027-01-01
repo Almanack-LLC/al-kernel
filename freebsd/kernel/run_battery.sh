@@ -7,6 +7,11 @@
 #
 #   freebsd/kernel/run_battery.sh OUT [NAME-PATTERN]
 #
+# or, with --system before OUT, those of the bundle of the complete system. That
+# run has steps that need the Internet (pkg-node, pkg-chrome and those that end in
+# -internet), and does not repeat the tests of the kernel and of the host modules,
+# which take no bundle.
+#
 # OUT gets run.out (a line per step: name, pass, FAIL or skip, seconds),
 # logs/ (each step's output and JSON report) and state.txt (what was tested:
 # commit, worktree, artifacts and their hashes). NAME-PATTERN (grep -E) picks
@@ -14,8 +19,8 @@
 # minutes (FBSD_STEP_LIMIT, in seconds). evidence.mjs says where the artifacts
 # and reports come from: FBSD_EVIDENCE (vendor/freebsd-release) and
 # FBSD_BUNDLES (freebsd/kernel/out). `freebsd/release.sh test` runs this on
-# what it built. The last line says if it was not a complete run: a release
-# needs one.
+# what it built, and its step system-test the run with --system. The last line says
+# if it was not a complete run: a release needs one.
 #
 # A step whose name starts with "refuse-" gives the release gate a bundle or a
 # report with a forbidden license, and passes only if the gate refuses it for
@@ -23,7 +28,8 @@
 set -uo pipefail
 
 K="$(cd "$(dirname "$0")" && pwd -P)"; REPO="$(cd "$K/../.." && pwd -P)"
-[ $# -ge 1 ] || { sed -n '5,21p' "$0" >&2; exit 2; }
+SYSTEM=""; [ "${1:-}" != --system ] || { SYSTEM=1; shift; }
+[ $# -ge 1 ] || { sed -n '5,28p' "$0" >&2; exit 2; }
 mkdir -p "$1"; OUT="$(cd "$1" && pwd -P)"; ONLY="${2:-.}"
 L="$OUT/logs"; T="$OUT/tmp"; mkdir -p "$L" "$T"
 N="${FBSD_NODE:-$(command -v node)}"
@@ -31,6 +37,7 @@ SDK="${FBSD_WASI_SDK:-$HOME/.local/share/mise/installs/github-web-assembly-wasi-
 export FBSD_EVIDENCE="${FBSD_EVIDENCE:-$REPO/vendor/freebsd-release}" FBSD_BUNDLES="${FBSD_BUNDLES:-$K/out}" TMPDIR="$T"
 E="$FBSD_EVIDENCE"; KG="$E/reports/kernel"; DER="$E/reports/derivation"; NG="$E/reports/nsh"; KO="$E/kernel-out"
 B="$E/root/out/bootstrap"; MIN="$FBSD_BUNDLES/release-candidate"; INT="$FBSD_BUNDLES/release-candidate-interactive"
+SYS="$FBSD_BUNDLES/release-candidate-system"; SD="$E/root/system"
 FAILED=0 LIMIT="${FBSD_STEP_LIMIT:-1200}"
 cd "$K"
 : > "$OUT/run.out"
@@ -55,11 +62,57 @@ state() {
   echo "commit $(git -C "$REPO" rev-parse HEAD)"
   git -C "$REPO" status --porcelain -- freebsd js | sed 's/^/changed /'
   (cd "$REPO" && { git diff HEAD -- freebsd js; git ls-files -z --others --exclude-standard -- freebsd js | xargs -0 shasum -a 256; } | shasum -a 256 | sed 's/ .*/ the changes/')
-  shasum -a 256 "$MIN/distribution_allowlist.json" "$INT/distribution_allowlist.json" "$KO/kernel32.wasm" "$B/root-src.tar" "$B/interactive/root-interactive.tar" "$K/PIN.json"
+  if [ -n "$SYSTEM" ]; then	# the disk too: nothing may write to the bundle's own
+    shasum -a 256 "$SYS/distribution_allowlist.json" "$SYS/kernel32.wasm" "$SYS"/system/* "$SD/system.img" "$SD/inventory/summary.json" "$K/PIN.json"
+  else shasum -a 256 "$MIN/distribution_allowlist.json" "$INT/distribution_allowlist.json" "$KO/kernel32.wasm" "$B/root-src.tar" "$B/interactive/root-interactive.tar" "$K/PIN.json"; fi
   "$N" --version; sw_vers -productVersion
   "${CHROME_BIN:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}" --version
 }
 state > "$OUT/state.txt"
+finish() {
+  local skipped part=""
+  state | diff "$OUT/state.txt" - > "$OUT/state.diff" || { say "state FAIL (what was tested changed meanwhile: state.diff)"; FAILED=1; }
+  rm -rf "$T"
+  skipped=$(grep -c ' skip ' "$OUT/run.out")
+  if [ "$ONLY" != . ] || [ "$skipped" != 0 ]; then part=": not a complete run"; fi
+  say "$(grep -c ' pass ' "$OUT/run.out") passed, $(grep -c ' FAIL' "$OUT/run.out") failed, $skipped skipped$part"
+  exit $FAILED
+}
+
+if [ -n "$SYSTEM" ]; then
+  X="$K/../system"
+  # --- licenses, the contract, the disk ---
+  step gate "$N" release_gate.mjs --bundle "$SYS" --kernel-gate-dir "$KG" --system-inventory-dir "$SD/inventory" --nsh-gate-dir "$NG" --kernel-derivation-dir "$DER"
+  step gate-refuses "$N" test_system_gate.mjs --bundle "$SYS" --inventory "$SD/inventory" --kernel-gate-dir "$KG" --nsh-gate-dir "$NG" --kernel-derivation-dir "$DER" --out "$L/gate-refuses.json"
+  step contract "$N" test_system_contract.mjs --bundle "$SYS" --out "$L/contract.json"
+  step sparse "$N" "$X/test_sparse.mjs" --image "$SD/system.img" --sparse "$SYS"/system/*.kwsparse
+  step disk-errors "$N" test_system_disk.mjs --bundle "$SYS" --out "$L/disk-errors.json"
+  for s in 1 2 3 4 5; do step "recovery-node-$s" "$N" test_p2_recovery.mjs --bundle "$SYS" --seed "$s" --out "$L/recovery-node-$s.json"; done
+  for s in 1 2; do step "recovery-chromium-$s" "$N" test_p2_recovery.mjs --bundle "$SYS" --browser --seed "$s" --out "$L/recovery-chromium-$s.json"; done
+  # --- the guest and its hosts ---
+  step smoke-node "$N" "$SYS/bin/run_node.mjs"
+  step smoke-browser "$N" "$SYS/bin/smoke_browser.mjs"
+  step programs-node "$N" "$X/probe_node.mjs" --bundle "$SYS" --disk "$T/programs.img" --out "$L/programs-node.json"
+  step programs-chrome "$N" "$X/probe_chrome.mjs" --bundle "$SYS" --out "$L/programs-chrome.json"
+  step persist "$N" "$X/test_persist_chrome.mjs" --bundle "$SYS" --out "$L/persist.json"
+  times 3 page "$N" "$X/test_page_chrome.mjs" --bundle "$SYS"
+  step ctrlc-flood "$N" test_p2_ctrlc_flood.mjs --bundle "$SYS"
+  step raw-utf8 "$N" test_p2_raw_utf8.mjs --bundle "$SYS"
+  step server-requests "$N" test_server_requests.mjs --bundle "$SYS" --out "$L/server-requests.json"
+  times 3 ime-browser "$N" test_p23_ime_browser.mjs --bundle "$SYS"
+  times 3 tabs-browser "$N" test_p23_tabs_browser.mjs --bundle "$SYS"
+  times 3 net-browser "$N" test_p2_net_browser.mjs --bundle "$SYS"
+  times 3 cache-browser "$N" test_p2_cache_browser.mjs --bundle "$SYS"
+  times 3 upload-browser "$N" test_p2_upload_browser.mjs --bundle "$SYS"
+  times 3 node-cli "$N" test_p2_node_cli.mjs --bundle "$SYS"
+  times 3 node-quit python3 -I test_p2_node_quit.py --node "$N" --bundle "$SYS"
+  # --- with the Internet ---
+  step node-cli-internet "$N" test_p2_node_cli.mjs --bundle "$SYS" --internet --out "$L/node-cli-internet.json"
+  step net-browser-internet "$N" test_p2_net_browser.mjs --bundle "$SYS" --internet --out "$L/net-browser-internet.json"
+  step pkg-node bash -c '"$@" --out "$0.json" && "$@" --again --out "$0-again.json"' "$L/pkg-node" "$N" "$X/probe_node.mjs" --bundle "$SYS" --disk "$T/pkg.img" --pkg
+  step pkg-chrome "$N" "$X/probe_chrome.mjs" --bundle "$SYS" --pkg --out "$L/pkg-chrome.json"
+  finish
+fi
 
 # --- licenses and packaging ---
 step kderive env KDERIVE_SOURCE="$KO/kernel32.unstripped.wasm" KDERIVE_DERIVED="$KO/kernel32.wasm" KDERIVE_GATE="$KG" \
@@ -157,9 +210,4 @@ times 3 node-quit python3 -I test_p2_node_quit.py --node "$N" --bundle "$INT"
 step node-cli-internet "$N" test_p2_node_cli.mjs --bundle "$INT" --internet --out "$L/node-cli-internet.json"
 step net-browser-internet "$N" test_p2_net_browser.mjs --bundle "$INT" --internet --out "$L/net-browser-internet.json"
 
-state | diff "$OUT/state.txt" - > "$OUT/state.diff" || { say "state FAIL (what was tested changed meanwhile: state.diff)"; FAILED=1; }
-rm -rf "$T"
-SKIPPED=$(grep -c ' skip ' "$OUT/run.out"); PART=""
-if [ "$ONLY" != . ] || [ "$SKIPPED" != 0 ]; then PART=": not a complete run"; fi
-say "$(grep -c ' pass ' "$OUT/run.out") passed, $(grep -c ' FAIL' "$OUT/run.out") failed, $SKIPPED skipped$PART"
-exit $FAILED
+finish

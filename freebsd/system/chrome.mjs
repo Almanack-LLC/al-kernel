@@ -3,7 +3,8 @@
 //
 // The development server and headless Chrome of the system disk's browser
 // tests. The image is served by ranges as unkernel serves a distro image
-// (web/server/range.ts). Not the bundle's server.
+// (web/server/range.ts). Not the bundle's server; but with `bundle` everything
+// it serves is a file of the bundle, except the test's own page and probe.mjs.
 
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -29,6 +30,14 @@ export async function checkImage(file, sha256) {
 
 /** The URL of a sparse image with this SHA-256 (openRootDisk() reads the hash from it). */
 export const imageUrl = (sha256) => `/system/fbsd-${sha256.slice(0, 16)}.kwsparse`;
+
+/** What the tests take from the bundle in `dir`, whose disk must be the one its manifest names. */
+export async function openBundle(dir) {
+	const { system } = JSON.parse(readFileSync(path.join(dir, "manifest.json"), "utf8"));
+	const image = path.join(dir, system.file);
+	await checkImage(image, system.sha256);
+	return { bundle: path.resolve(dir), wasm: readFileSync(path.join(dir, "kernel32.wasm")), image, sha256: system.sha256 };
+}
 
 /** A page that runs `body` (a module's text) and posts what it returns, or { error }, to /report. */
 const page = (body) => `<!doctype html><meta charset="utf-8"><title>FreeBSD system disk</title>
@@ -61,9 +70,10 @@ const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; cha
 
 /**
  * Serve `wasm` and `images` (URL: file). run() opens a page in a Chrome of its own and waits for its report.
+ * With `bundle` (its directory) the scripts are the bundle's own, else this repository's.
  * `app` {dir, conf} is the packaged NSH page (serve.mjs) and its candidate-boot.json: it is then at /nsh/.
  */
-export async function serve({ wasm, images, app, port = 0 }) {
+export async function serve({ wasm, images, app, bundle, port = 0 }) {
 	const stats = { sent: 0, sentAtPrompt: null, requests: 0 };
 	let html = "", report = null;
 	const answer = async (req, res) => {
@@ -84,6 +94,7 @@ export async function serve({ wasm, images, app, port = 0 }) {
 			reply(MIME[path.extname(file)] ?? "application/octet-stream", readFileSync(file));
 		} else if (url === "/") reply("text/html; charset=utf-8", html);
 		else if (url === "/kernel32.wasm") reply("application/wasm", wasm);
+		else if (bundle && url.startsWith("/js/") && url !== "/js/fbsd/probe.mjs") script(path.join(bundle, url));
 		else if (FBSD[url]) script(FBSD[url]);
 		else if (images[url]) {
 			// It answers for the suffixes of whole images only.

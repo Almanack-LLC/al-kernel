@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Almanack LLC
 //
-// Crash and recovery of /data, again and again on one disk. Each cycle boots
-// the interactive bundle, checks the disk, changes files in every way below,
+// Crash and recovery of the disk (/data), again and again on one image. Each cycle
+// boots the interactive bundle, checks the disk, changes files in every way below,
 // has the guest sync (js/fbsd/full-sync.mjs says ok) and then stops it badly.
 // The next boot must find every file as it was when the sync said ok, by
 // content hash, and no file that was not there.
@@ -34,6 +34,15 @@
 //              crash or the signal. A child that has to be stopped after
 //              --watchdog seconds (180) fails its cycle.
 //
+// With the bundle of the complete system the disk is its root, which has soft
+// updates: /etc/rc checks and repairs it (fsck -p) before anything uses it, and
+// where that is not enough stops at the single-user shell, which stands for
+// dataup's message above. When fsck has put a directory into lost+found, it can
+// leave the old parent's link count one too high, which its next run corrects:
+// counted too ("leftover"), only after a power cut with writes under way, and
+// only until the disk is checked again. Anything else fsck finds fails the cycle;
+// a second snapshot is then checked for the report only ("recheck").
+//
 // A power cut is simulated above the operating system: it says what this
 // kernel and host need of fdatasync, not whether a real drive honours it.
 //
@@ -49,9 +58,12 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import zlib from "node:zlib";
 
+import { guestOf, launchOf } from "./guest_profile.mjs";
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const arg = (f) => { const i = process.argv.indexOf(f); return i > 0 ? process.argv[i + 1] : undefined; };
 const BUNDLE = path.resolve(arg("--bundle") ?? path.join(HERE, "out/release-candidate-interactive"));
+const GUEST = guestOf(BUNDLE);
 const BROWSER = process.argv.includes("--browser");
 const CYCLES = Number(arg("--cycles") ?? (BROWSER ? 8 : 18));
 const SEED = Number(arg("--seed") ?? 1);
@@ -78,7 +90,7 @@ const SETUP = [
 	'gen() { i=0; while [ $i -lt $2 ]; do echo "$1-$i-$P"; i=$((i+1)); done; }',
 	'tree() { for f in * d.*/*; do [ -f "$f" ] && echo "$f $(/sbin/sha256 -q "$f")"; done; }',
 	'busy() { mkdir -p ../busy; k=0; while :; do gen b$k 40 > ../busy/f.$((k%31)); mv ../busy/f.$((k%31)) ../busy/g.$((k%7)); rm -f ../busy/f.$((k%5)); k=$((k+1)); done; }',
-	"mkdir -p /data/home/r; cd /data/home/r",
+	`mkdir -p ${GUEST.home}/r; cd ${GUEST.home}/r`,
 ];
 const gen = (tag, n) => Array.from({ length: n }, (_, i) => `${tag}-${i}-${PAD}\n`).join("");
 
@@ -109,6 +121,20 @@ function treeOf(files) {
 	return [...names.filter((n) => !n.includes("/")), ...names.filter((n) => n.includes("/"))].map((n) => `${n} ${sha(files.get(n))}\n`).join("");
 }
 
+/** A full fsck_ffs -n: all it says in r.fsck, what is wrong in r.bad. */
+async function check(run, r) {
+	// The complete system's root is in use (su itself writes to a log): its snapshot is checked.
+	const f = await run(`o=$(${GUEST.system ? GUEST.root("rm -f /.check; mksnap_ffs /.check && fsck_ffs -n /.check; r=$?; rm -f /.check; exit $r") : "/sbin/fsck_ffs -n /dev/wd0"} 2>&1); echo FSCK=$?; echo "$o"`);
+	r.fsck = f.out.split("\n").map((l) => l.trim()).filter((l) => l && !/^\*\* |^FSCK=0$|^\w+ +\d+ [\d:]+ freebsd su\[\d+\]: /.test(l));	// syslogd tells the console of su
+	// All a file system with nothing wrong gets: its totals (wrapped in a narrow
+	// terminal), and the offer of a format newer than makefs writes.
+	const fine = [/^\d+ files, \d+ used, \d+ free/, /^[\d.]+% fragmentation\)$/, /^UPDATE FILESYSTEM TO TRACK DIRECTORY DEPTH\? no$/,
+		...(GUEST.system ? [/^\/\.check IS NOT A DISK DEVICE$/, /^CONTINUE\? yes$/] : [])];
+	r.bad = r.fsck.filter((l) => !fine.some((re) => re.test(l)));
+	r.rc = Number(f.out.match(/FSCK=(\d+)/)?.[1] ?? -1);
+	r.fsck_clean = r.rc === 0 && r.bad.length === 0;
+}
+
 /** The checks of one boot, on a guest with run(cmd) -> { out, rc }. */
 async function inspect(run, files, boot) {
 	if (boot.mayRepair && /To repair: fsck_ffs -y \/dev\/wd0 && dataup$/.test(boot.report.dataup)) {
@@ -117,29 +143,31 @@ async function inspect(run, files, boot) {
 	const r = boot.report;
 	r.setup = [];
 	for (const s of SETUP) { const x = await run(s); if (x.rc) r.setup.push(x.out.slice(-200)); }
-	r.mounted = (await run('case "$(/sbin/mount)" in *"/dev/wd0 on /data (ufs"*) echo MOUNTED;; esac')).out.includes("MOUNTED");
+	r.mounted = (await run(`case "$(/sbin/mount)" in *"/dev/wd0 on ${GUEST.system ? "/" : "/data"} (ufs"*) echo MOUNTED;; esac`)).out.includes("MOUNTED");
 	const got = (await run("tree | /sbin/sha256 -q")).out.match(/^[0-9a-f]{64}$/m)?.[0];
 	r.tree = got === sha(treeOf(files));
 	if (!r.tree) r.found = (await run("tree")).out.slice(-3000);
 	await run("rm -rf ../busy");
 	r.synced = (await boot.sync()).ok === true;
-	const f = await run('o=$(/sbin/fsck_ffs -n /dev/wd0 2>&1); echo FSCK=$?; echo "$o"');
-	r.fsck = f.out.split("\n").map((l) => l.trim()).filter((l) => l && !/^\*\* |^FSCK=0$/.test(l));
-	// All a file system with nothing wrong gets: its totals (wrapped in a narrow
-	// terminal), and the offer of a format newer than makefs writes.
-	const fine = [/^\d+ files, \d+ used, \d+ free/, /^[\d.]+% fragmentation\)$/, /^UPDATE FILESYSTEM TO TRACK DIRECTORY DEPTH\? no$/];
-	r.fsck_clean = /FSCK=0/.test(f.out) && r.fsck.every((l) => fine.some((re) => re.test(l)));
+	await check(run, r);
+	if (GUEST.system && boot.mayLeave && r.rc === 0 && r.bad.length > 0) {
+		const count = r.bad.join(" ").match(/^(?:LINK COUNT DIR I=\d+ +OWNER=\w+ MODE=40\d+ SIZE=\d+ MTIME=[\w: ]+ COUNT (\d+) SHOULD BE (\d+) ADJUST\? no ?)$/);
+		r.leftover = r.fsck_clean = !!count && Number(count[1]) === Number(count[2]) + 1;
+	}
+	// Is it on the disk, or in this snapshot only? The cycle has failed either way.
+	if (GUEST.system && !r.fsck_clean) await check(run, r.recheck = {});
 	return r;
 }
 
 // --- a guest in this process (the Node child) ---
 
 async function guest() {
-	const { image, c, stop, seed, mayRepair } = JSON.parse(arg("--guest"));
+	const { image, c, stop, seed, mayRepair, mayLeave } = JSON.parse(arg("--guest"));
 	const { verifySelfContainedBundle } = await import(pathToFileURL(path.join(BUNDLE, "bin/verify_bundle.mjs")).href);
 	const js = (f) => import(pathToFileURL(path.join(BUNDLE, "js", f)).href);
+	verifySelfContainedBundle(BUNDLE);
 	const [{ Kernel }, { openFbsdFileDisk }, { FullSync }] = [await js("core/kernel.ts"), await js("fbsd/file-disk.mjs"), await js("fbsd/full-sync.mjs")];
-	const verified = verifySelfContainedBundle(BUNDLE), lp = verified.hostContract.launch_parameters;
+	if (GUEST.system && !fs.existsSync(image)) await (await js("node/disk.ts")).createImageFromKwsparse(image, fs.readFileSync(path.join(BUNDLE, GUEST.rootFile(BUNDLE))));
 	const template = fs.existsSync(image) ? null : zlib.gunzipSync(fs.readFileSync(path.join(BUNDLE, "disk/kwdata-ufs.img.gz")));
 	const opened = openFbsdFileDisk(image, { template, sizeBytes: SIZE });
 	const disk = opened.disk;
@@ -172,8 +200,7 @@ async function guest() {
 	let text = "";
 	const dec = new TextDecoder(), enc = new TextEncoder();
 	const kernel = new Kernel({
-		module: new WebAssembly.Module(verified.wasmBytes), memoryMiB: lp.memory_mib.tested_profile, cmdline: lp.cmdline,
-		initrd: new Uint8Array(verified.initrdBytes), cpus: lp.cpus, jit: lp.jit, disks: [disk],
+		...await launchOf(BUNDLE, disk),
 		write: (b) => { text += dec.decode(b, { stream: true }).replace(/\r/g, ""); }, log: () => {},
 	});
 	kernel.setConsoleSize(200, 50);
@@ -195,18 +222,34 @@ async function guest() {
 		return { out: text.slice(text.indexOf("\n", Math.max(echo, 0)) + 1, m.index + 1), rc: Number(m[1]) };
 	};
 	try {
-		await until(/Enter full pathname of shell or RETURN/);
-		kernel.sendInput(enc.encode("\n"));
-		await until(/dataup: .*\n/);
-		const dataup = text.match(/dataup: .*/)[0];
-		await sleep(200);
+		const r = report, single = /Enter full pathname of shell or RETURN/;
+		if (GUEST.system) {
+			const at = async () => (await until(new RegExp(`${single.source}|${GUEST.ready.source}`), GUEST.bootMs))[0];
+			const stopped = single.test(await at());
+			r.dataup = fscks(text);
+			if (stopped) {
+				if (!mayRepair) throw new Error(`the start stopped: ${text.slice(-1500)}`);
+				kernel.sendInput(enc.encode("\n"));
+				await until(/# $/);
+				r.repaired = (await run("fsck_ffs -y /dev/wd0 > /dev/null")).rc === 0;
+				text = "";
+				kernel.sendInput(enc.encode("exit\n"));
+				if (single.test(await at())) throw new Error(`the start stopped again: ${text.slice(-1500)}`);
+			}
+			kernel.sendInput(enc.encode(`${GUEST.start}\n`));
+			await until(/\n# $/);
+		} else {
+			await until(single);
+			kernel.sendInput(enc.encode("\n"));
+			await until(/dataup: .*\n/);
+			r.dataup = text.match(/dataup: .*/)[0];
+			await sleep(200);
+		}
 		const { files, cmds } = history(c);
-		const r = report;
-		r.dataup = dataup;
-		await inspect(run, files.before, { report, mayRepair, sync: () => sync.run({ timeout: 20000 }) });
+		await inspect(run, files.before, { report, mayRepair, mayLeave, sync: () => sync.run({ timeout: 20000 }) });
 		if (stop === "check") {
 			say({ boot: r });
-			kernel.sendInput(enc.encode("cd /; kill -USR2 1\n"));
+			kernel.sendInput(enc.encode(`cd /; ${GUEST.halt}\n`));
 			const res = await exited;
 			opened.release();
 			say({ exit: res.kind, failure: disk.failure?.message ?? null });
@@ -220,7 +263,7 @@ async function guest() {
 		if (c === HANG) await new Promise(() => setInterval(() => {}, 1000));
 		const acked = performance.now();
 		if (stop === "halt") {
-			kernel.sendInput(enc.encode("cd /; kill -USR2 1\n"));
+			kernel.sendInput(enc.encode(`cd /; ${GUEST.halt}\n`));
 			const res = await exited;
 			opened.release();
 			say({ exit: res.kind, failure: disk.failure?.message ?? null });
@@ -242,6 +285,9 @@ async function guest() {
 		process.exit(1);
 	}
 }
+
+/** What /etc/rc said of the complete system's disk. */
+const fscks = (text) => (text.match(/\/dev\/wd0: .*/g) ?? []).join("; ");
 
 /** Cycle c's commands and the files before and after it. */
 function history(c) {
@@ -268,13 +314,15 @@ async function node() {
 		const stop = c === CYCLES ? "check" : stops[c % stops.length];
 		let clean = null;
 		if (fs.existsSync(image)) {
-			fs.copyFileSync(image, `${image}.before`);
+			fs.copyFileSync(image, `${image}.before`, fs.constants.COPYFILE_FICLONE);
 			const fd = fs.openSync(image, "r"), b = Buffer.alloc(1);
 			fs.readSync(fd, b, 0, 1, 65536 + 209);	// struct fs, fs_clean
 			fs.closeSync(fd);
 			clean = b[0];
 		}
-		const args = ["--bundle", BUNDLE, "--seed", String(SEED), "--hang", String(HANG), "--guest", JSON.stringify({ image, c, stop, seed: SEED * 1000 + c, mayRepair: /^power_(busy|sync)$/.test(cycles.at(-1)?.stop ?? "") })];
+		// The disk is checked at every start but the one after a halt.
+		const last = cycles.at(-1), mayRepair = /^power_(busy|sync)$/.test(last?.stop ?? ""), mayLeave = mayRepair || (last?.stop === "halt" && !!last.boot.leftover);
+		const args = ["--bundle", BUNDLE, "--seed", String(SEED), "--hang", String(HANG), "--guest", JSON.stringify({ image, c, stop, seed: SEED * 1000 + c, mayRepair, mayLeave })];
 		const r = await new Promise((resolve) => {
 			const p = spawn(process.execPath, [fileURLToPath(import.meta.url), ...args], { stdio: ["ignore", "pipe", "inherit"] });
 			let out = "";
@@ -304,7 +352,7 @@ async function browser() {
 			cycles.push(k);
 			try {
 				const p = await chrome.open();
-				k.boot.dataup = (await p.until(/dataup: .*/))[0];
+				k.boot.dataup = GUEST.system ? fscks(await p.text()) : (await p.until(/dataup: .*/))[0];
 				const { files, cmds } = history(c);
 				await inspect(p.run, files.before, { report: k.boot, sync: p.sync });
 				if (stop !== "check") {
@@ -337,11 +385,11 @@ async function browser() {
 	}
 }
 
-const TESTED = Object.fromEntries(["kernel32.wasm", "initrd.tar", "disk/kwdata-ufs.img.gz"].map((f) => [f, sha(fs.readFileSync(path.join(BUNDLE, f)))]));
+const TESTED = Object.fromEntries(["kernel32.wasm", GUEST.rootFile(BUNDLE).slice(1), ...(GUEST.system ? [] : ["disk/kwdata-ufs.img.gz"])].map((f) => [f, sha(fs.readFileSync(path.join(BUNDLE, f)))]));
 await (BROWSER ? browser() : node());
-const report = { test: "p2-recovery", where: BROWSER ? "chromium" : "node", bundle: BUNDLE, tested: TESTED, seed: SEED, repairs: cycles.filter((k) => k.boot?.repaired).length, cycles, passed: cycles.length === CYCLES + 1 && cycles.every((k) => k.passed) };
+const report = { test: "p2-recovery", where: BROWSER ? "chromium" : "node", bundle: BUNDLE, tested: TESTED, seed: SEED, repairs: cycles.filter((k) => k.boot?.repaired).length, leftovers: cycles.filter((k) => k.boot?.leftover).length, cycles, passed: cycles.length === CYCLES + 1 && cycles.every((k) => k.passed) };
 if (arg("--out")) fs.writeFileSync(path.resolve(arg("--out")), JSON.stringify(report, null, 2) + "\n");
 fs.rmSync(work, { recursive: true, force: true });
-for (const k of cycles) console.log(`${k.c} ${k.stop} ${k.passed ? "ok" : "FAILED"} ${JSON.stringify({ clean: k.clean_flag_before, ...k.power, repaired: k.boot?.repaired, boot: k.passed ? undefined : k.boot, ack: k.ack, error: k.error })}`);
+for (const k of cycles) console.log(`${k.c} ${k.stop} ${k.passed ? "ok" : "FAILED"} ${JSON.stringify({ clean: k.clean_flag_before, ...k.power, repaired: k.boot?.repaired, leftover: k.boot?.leftover, boot: k.passed ? undefined : k.boot, ack: k.ack, error: k.error })}`);
 console.log(`passed: ${report.passed}`);
 process.exit(report.passed ? 0 : 1);

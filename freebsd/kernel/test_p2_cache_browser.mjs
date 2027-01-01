@@ -5,7 +5,7 @@
 // The bundle server's HTTP caching, as unkernel's server has it: the
 // bundle's files are "no-cache" with a strong ETag, so a second visit in the
 // same browser revalidates them (304) instead of downloading them again.
-// Runs the interactive release bundle's bin/serve_browser.mjs in headless
+// Runs the interactive bundle's or the complete system's bin/serve_browser.mjs in headless
 // Chromium, one profile, two visits to /nsh/ (each to the shell prompt):
 //   first       the visit gets kernel32.wasm and initrd.tar (200), each with
 //               an ETag and cache-control no-cache; candidate-boot.json is
@@ -13,6 +13,11 @@
 //   second      a new tab, same profile: kernel32.wasm and initrd.tar are
 //               304, and the only 200 is the no-store candidate-boot.json
 //   booted      both visits reach the shell prompt and halt cleanly
+// The complete system has no initrd.tar but its disk, which is read by ranges:
+//   first       the first request for it is answered with 206, and it is
+//               immutable, its name being its hash
+//   second      the first request for it is a 304 or none, and nearly all of
+//               it comes from the browser's cache
 //   clean       no page exception, no HTTP error, no request off the origin
 //
 //   node test_p2_cache_browser.mjs [--bundle DIR] [--out FILE]
@@ -24,12 +29,15 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { guestOf } from "./guest_profile.mjs";
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const getFlag = (f) => { const i = process.argv.indexOf(f); return i > 0 ? process.argv[i + 1] : null; };
 const bundleRoot = path.resolve(getFlag("--bundle") ?? path.join(HERE, "out/release-candidate-interactive"));
+const GUEST = guestOf(bundleRoot);
 const outJson = path.resolve(getFlag("--out") ?? path.join(HERE, "out/p2/p2_cache_browser_result.json"));
 const chromeBin = process.env.CHROME_BIN || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const deadline = Date.now() + Number(process.env.FBSD_NSH_TIMEOUT_MS ?? 300000);
+const deadline = Date.now() + Number(process.env.FBSD_NSH_TIMEOUT_MS ?? (GUEST.system ? 900000 : 300000));
 
 const tmpDir = mkdtempSync(path.join(os.tmpdir(), "fbsd-p2-cache-"));
 const httpErrors = [];
@@ -113,7 +121,7 @@ async function openPage(query) {
 		await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
 		await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
 	};
-	const line = async (s) => { await page.send("Input.insertText", { text: s }); await key("Enter", "Enter", 13); };
+	const line = async (s) => { if (s) await page.send("Input.insertText", { text: s }); await key("Enter", "Enter", 13); };
 	let seq = 0;
 	const run = async (cmd, ms = 60000) => {
 		const tag = `M${++seq}_`;
@@ -124,19 +132,20 @@ async function openPage(query) {
 	await page.send("Page.navigate", { url: `${origin}/nsh/${query}` });
 	const p = { page, ev, text, run, targetId };
 	p.boot = async () => {
-		await waitText(CON, /Enter full pathname of shell or RETURN/, 60000);
-		await key("Enter", "Enter", 13);
+		await waitText(CON, GUEST.ready, GUEST.bootMs);
+		await line(GUEST.start);
 		await waitText(CON, /\n#(?:\n\[\s*\d+\.\d+\] [^\n]*)*$/, 60000);
 	};
 	p.halt = async () => {
-		await line("kill -USR2 1");
-		await waitFor("halt status", async () => /exited: halt \(code 0\)/.test(await ev("document.body.innerText")), 60000);
+		await line(GUEST.halt);
+		await waitFor("halt status", async () => /exited: halt \(code 0\)/.test(await ev("document.body.innerText")), GUEST.haltMs);
 	};
 	p.close = async () => { page.close(); await browser.send("Target.closeTarget", { targetId }); };
 	pages.push(p);
 	return p;
 }
 
+const ROOT_FILE = GUEST.rootFile(bundleRoot);
 /** The headers the server sends for one path (a plain GET, no validators). */
 function headersOf(p) {
 	return new Promise((resolve) => {
@@ -147,7 +156,7 @@ function headersOf(p) {
 
 const summarize = (rs) => {
 	const of = (p) => rs.filter((r) => r.path === p).map((r) => r.status);
-	return { requests: rs.length, wire_bytes: rs.reduce((n, r) => n + r.wireBytes, 0), kernel: of("/kernel32.wasm"), initrd: of("/initrd.tar"),
+	return { requests: rs.length, wire_bytes: rs.reduce((n, r) => n + r.wireBytes, 0), kernel: of("/kernel32.wasm"), root: of(ROOT_FILE), root_bytes: rs.filter((r) => r.path === ROOT_FILE).reduce((n, r) => n + r.wireBytes, 0),
 		statuses: rs.reduce((m, r) => ((m[r.status] = (m[r.status] ?? 0) + 1), m), {}),
 		fresh: rs.filter((r) => r.status === 200).map((r) => `${r.path} ${r.wireBytes}`) };
 };
@@ -170,15 +179,15 @@ try {
 	got.first = summarize(requests[1]);
 	delete (got.first.fresh);
 	got.second = summarize(requests[2]);
-	got.headers = { kernel: await headersOf("/kernel32.wasm"), initrd: await headersOf("/initrd.tar"), boot: await headersOf("/candidate-boot.json") };
-	checks.first = got.first.kernel.join() === "200" && got.first.initrd.join() === "200" &&
+	got.headers = { kernel: await headersOf("/kernel32.wasm"), root: await headersOf(ROOT_FILE), boot: await headersOf("/candidate-boot.json") };
+	checks.first = got.first.kernel.join() === "200" && (GUEST.system ? got.first.root.length > 0 && got.first.root.every((s) => s === 206) : got.first.root.join() === "200") &&
 		got.headers.kernel.cache === "no-cache" && /^"[0-9a-f]{64}-[0-9a-f]+"$/.test(got.headers.kernel.etag ?? "") &&
-		got.headers.initrd.cache === "no-cache" && /^"[0-9a-f]{64}-[0-9a-f]+"$/.test(got.headers.initrd.etag ?? "") &&
+		got.headers.root.cache === (GUEST.system ? "public, max-age=31536000, immutable" : "no-cache") && (GUEST.system ? /^"[0-9a-f]{16}-[0-9a-f]+"$/ : /^"[0-9a-f]{64}-[0-9a-f]+"$/).test(got.headers.root.etag ?? "") &&
 		got.headers.boot.cache === "no-store" && got.headers.boot.etag === null;
 	got.second.ratio = got.second.wire_bytes / got.first.wire_bytes;
 	// Only what the server sends no-store may come again in full.
 	const NO_STORE = new Set(["/candidate-boot.json"]);
-	checks.second = got.second.kernel.join() === "304" && got.second.initrd.join() === "304" &&
+	checks.second = got.second.kernel.join() === "304" && (GUEST.system ? got.second.root.every((s) => s === 304 || s === 206) && got.second.root_bytes < got.first.root_bytes / 10 : got.second.root.join() === "304") &&
 		got.second.fresh.every((f) => NO_STORE.has(f.split(" ")[0]));
 	checks.booted = true;
 } catch (e) {

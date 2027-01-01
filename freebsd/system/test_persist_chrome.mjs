@@ -6,7 +6,10 @@
 // (root_disk.mjs): over a halt, over a killed browser, and while another image
 // is used. Every step is a new Chrome on the same profile. Development only.
 //
-//   test_persist_chrome.mjs --kernel kernel32.wasm --image IMAGE --sha256 HEX --out report.json
+// The kernel, the disk and the scripts are those of a bundle of the complete
+// system, the page is the test's own (chrome.mjs).
+//
+//   test_persist_chrome.mjs --bundle DIR --out report.json
 
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -14,14 +17,13 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { checkImage, imageUrl, serve } from "./chrome.mjs";
+import { imageUrl, openBundle, serve } from "./chrome.mjs";
 import { FSCK, summary } from "./probe.mjs";
 
-const { values: o } = parseArgs({ options: { kernel: { type: "string" }, image: { type: "string" }, sha256: { type: "string" }, out: { type: "string" } } });
-const wasm = readFileSync(o.kernel);
-const url = imageUrl(o.sha256);
+const { values: o } = parseArgs({ options: { bundle: { type: "string" }, out: { type: "string" } } });
+const b = await openBundle(o.bundle), url = imageUrl(b.sha256);
 // The same bytes under another name: to the page, another image.
-const other = imageUrl(createHash("sha256").update(o.sha256).digest("hex"));
+const other = imageUrl(createHash("sha256").update(b.sha256).digest("hex"));
 const normal = imageUrl(createHash("sha256").update("normal").digest("hex"));
 const third = imageUrl(createHash("sha256").update(other).digest("hex"));
 
@@ -62,8 +64,7 @@ const steps = [
 		["whole", "cat kept && diff -r /usr/share/man/man1 man1", "^mine\\nmore\\n$"]] },
 ];
 
-await checkImage(o.image, o.sha256);
-const server = await serve({ wasm, images: { [url]: o.image, [moved]: o.image, [other]: o.image, [normal]: o.image, [third]: o.image } });
+const server = await serve({ ...b, images: Object.fromEntries([url, moved, other, normal, third].map((u) => [u, b.image])) });
 const profile = mkdtempSync(path.join(os.tmpdir(), "fbsd-system-persist-"));
 const reports = [];
 
@@ -135,6 +136,6 @@ for (const s of steps) {
 server.close();
 rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 const ok = reports.length === steps.length + 1 && reports.every((r) => r.ok);
-writeFileSync(o.out, JSON.stringify({ kernel_sha256: createHash("sha256").update(wasm).digest("hex"), image: url, image_sha256: o.sha256, ok, reports }, null, 2) + "\n");
+writeFileSync(o.out, JSON.stringify({ kernel_sha256: createHash("sha256").update(b.wasm).digest("hex"), image: url, image_sha256: b.sha256, ok, reports }, null, 2) + "\n");
 console.log(ok ? "PASS" : "FAIL");
 process.exit(ok ? 0 : 1);

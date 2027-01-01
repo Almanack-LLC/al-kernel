@@ -15,6 +15,8 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { guestOf } from "./guest_profile.mjs";
+
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function cdp(url) {
@@ -37,17 +39,15 @@ async function cdp(url) {
 	};
 }
 
-/** `init` is a script each page runs before its own; `serve(server)` may add routes. With `origin` that server's page is used, not a bundle's. */
-export async function openChrome({ bundle, origin, profile, init = null, serve = null }) {
+/** `init` is a script each page runs before its own; `serve(server)` may add routes. */
+export async function openChrome({ bundle, profile, init = null, serve = null }) {
 	const chrome = process.env.CHROME_BIN || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-	let server = null;
-	if (!origin) {
-		const { createBundleServer } = await import(pathToFileURL(path.join(bundle, "bin/serve_browser.mjs")).href);
-		({ server } = createBundleServer({ bundleRoot: bundle }));
-		serve?.(server);
-		await new Promise((r) => (server.listening ? r() : server.listen(0, "127.0.0.1", r)));
-		origin = `http://127.0.0.1:${server.address().port}`;
-	}
+	const GUEST = guestOf(bundle);
+	const { createBundleServer } = await import(pathToFileURL(path.join(bundle, "bin/serve_browser.mjs")).href);
+	const { server } = createBundleServer({ bundleRoot: bundle });
+	serve?.(server);
+	await new Promise((r) => (server.listening ? r() : server.listen(0, "127.0.0.1", r)));
+	const origin = `http://127.0.0.1:${server.address().port}`;
 	const c = { child: null, origin };
 	let top = null, host = null;
 
@@ -75,13 +75,13 @@ export async function openChrome({ bundle, origin, profile, init = null, serve =
 	};
 	c.end = async () => {
 		await c.kill().catch(() => {});
-		server?.closeAllConnections?.();
-		server?.close();
+		server.closeAllConnections();
+		server.close();
 	};
 
 	/** The DevTools of the whole browser. */
 	c.browser = (method, params) => top.send(method, params);
-	/** `ready(page)` waits for the page instead of the single-user shell's prompt. */
+	/** `ready(page)` waits for the page instead of the shell's prompt. */
 	c.open = async (query = "", ready = null) => {
 		const { targetId } = await top.send("Target.createTarget", { url: "about:blank" });
 		const page = await cdp(`ws://${host}/devtools/page/${targetId}`);
@@ -124,8 +124,8 @@ export async function openChrome({ bundle, origin, profile, init = null, serve =
 			return { ok: false, reason: "no answer" };
 		};
 		p.halt = async () => {
-			await p.enter("cd /; kill -USR2 1");
-			for (const end = Date.now() + 60000; Date.now() < end; await sleep(100)) if (/exited: halt \(code 0\)/.test(await p.ev("document.body.innerText"))) return true;
+			await p.enter(`cd /; ${GUEST.halt}`);
+			for (const end = Date.now() + GUEST.haltMs; Date.now() < end; await sleep(100)) if (/exited: halt \(code 0\)/.test(await p.ev("document.body.innerText"))) return true;
 			return false;
 		};
 		p.close = async () => { page.close(); await top.send("Target.closeTarget", { targetId }); };
@@ -138,8 +138,8 @@ export async function openChrome({ bundle, origin, profile, init = null, serve =
 		};
 		await page.send("Page.navigate", { url: `${origin}/nsh/${query}` });
 		if (ready) { await ready(p); return p; }
-		await p.until(/Enter full pathname of shell or RETURN/);
-		await p.enter("");
+		await p.until(GUEST.ready, GUEST.bootMs);
+		await p.enter(GUEST.start);
 		await p.until(/\n# ?(?:\n\[\s*\d+\.\d+\] [^\n]*)*$/);
 		return p;
 	};

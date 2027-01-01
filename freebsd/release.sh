@@ -6,8 +6,8 @@
 # them. It runs the build and gate scripts of kernel/, root/ and nsh-license/
 # with every input, report and output under one directory:
 #
-#   freebsd/release.sh STEP...      all = every step below but pin, evidence, system and
-#                                   system-bundle, in this order
+#   freebsd/release.sh STEP...      all = every step below but pin, evidence, system,
+#                                   system-bundle and system-test, in this order
 #
 #   fetch        download the pinned inputs that are missing (see below)
 #   kernel       kernel/build.sh: the kernel, which must be PIN.json's
@@ -23,6 +23,7 @@
 #   system       system/build.sh: the complete system, its disk and its inventory,
 #                which must be PIN.json's. Needs root, and Python 3.12.
 #   system-bundle  the bundle of the complete system, through release_gate.mjs
+#   system-test  kernel/run_battery.sh --system on it; it needs the Internet
 #   evidence     copy the artifacts and reports to vendor/freebsd-release (or
 #                FBSD_EVIDENCE), where the tests look by default
 #
@@ -309,6 +310,10 @@ battery() {
   env FBSD_EVIDENCE="$W" FBSD_BUNDLES="$BUNDLES" FBSD_WASI_SDK="$SDK" FBSD_NODE="$NODE" bash "$K/run_battery.sh" "$W/battery"
 }
 
+system-test() {
+  env FBSD_EVIDENCE="$W" FBSD_BUNDLES="$BUNDLES" FBSD_WASI_SDK="$SDK" FBSD_NODE="$NODE" bash "$K/run_battery.sh" --system "$W/battery-system"
+}
+
 # What evidence.mjs and run_battery.sh need, without sources and objects.
 keep-evidence() {
   local d="${FBSD_EVIDENCE:-$ROOT/vendor/freebsd-release}" x
@@ -325,12 +330,12 @@ keep-evidence() {
 
 [ "$(uname -sm)" = "Darwin arm64" ] || die "this builds on macOS on arm64"
 [ -n "$NODE" ] && [ -x "$NODE" ] || die "no node (set FBSD_NODE)"
-[ $# -gt 0 ] || { sed -n '5,35p' "$0" >&2; exit 2; }
+[ $# -gt 0 ] || { sed -n '5,36p' "$0" >&2; exit 2; }
 [ "$*" = all ] && set -- fetch kernel kernel-gate root nsh app bundles test
 for step in "$@"; do
   echo "=== $step"
   case "$step" in
-    fetch|kernel|kernel-gate|root|nsh|app|bundles|system|system-bundle) "$step" ;;
+    fetch|kernel|kernel-gate|root|nsh|app|bundles|system|system-bundle|system-test) "$step" ;;
     pin) pin-reports ;;
     test) battery ;;
     evidence) keep-evidence ;;

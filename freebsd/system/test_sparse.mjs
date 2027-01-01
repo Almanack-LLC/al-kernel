@@ -5,7 +5,7 @@
 // The disk read through its sparse file by ranges (sparse_base.mjs) is the
 // image it was made from, and a damaged file is refused.
 //
-//   test_sparse.mjs --image system.img --sparse system.kwsparse
+//   test_sparse.mjs --image system.img --sparse system.kwsparse	(or a bundle's system/fbsd-*.kwsparse)
 
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { parseArgs } from "node:util";

@@ -91,9 +91,10 @@ volume() {
 }
 
 # make.py with the cross compiler of the pinned source and Xcode's for the build's own tools.
+# Xcode's clang finds the SDK by SDKROOT, which only /usr/bin/python3 sets by itself.
 makepy() {
   local j=(-j"$JOBS"); [ "$1" = buildenv ] && j=()
-  ( cd "$SRC" && MAKEOBJDIRPREFIX="$OBJ" python3 -I tools/build/make.py --cross-bindir="$W/xbin" --host-bindir="$W/hbin" \
+  ( cd "$SRC" && SDKROOT="$(xcrun --show-sdk-path)" MAKEOBJDIRPREFIX="$OBJ" python3 -I tools/build/make.py --cross-bindir="$W/xbin" --host-bindir="$W/hbin" \
       --cross-compiler-type=clang --host-compiler-type=clang --no-clean TARGET=arm64 TARGET_ARCH=aarch64 \
       ${j[@]+"${j[@]}"} SRCCONF="$W/src.conf" "$@" )
 }

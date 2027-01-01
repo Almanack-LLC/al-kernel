@@ -4,12 +4,13 @@
 //
 // The NSH page's default guest network, as unkernel's page has it: TCP
 // through Wisp to the bundle's own relay (bin/wisp_relay.mjs at /wisp/).
-// Runs the interactive release bundle's bin/serve_browser.mjs, with the
+// Runs the interactive bundle's or the complete system's bin/serve_browser.mjs, with the
 // relay's testHostMap naming one loopback server (net.test.local), in
 // headless Chromium, and types into the page:
 //   name        `fetch` by name through the relay gets a file
 //   big         a 5 MiB download through the relay, its md5 as served
-//   pkg         fbsd-pkg still installs sed from the page's /pkg/
+//   pkg         fbsd-pkg still installs sed from the page's /pkg/ (not in the
+//               complete system, which has pkg: system/probe_chrome.mjs --pkg)
 //   loopback    the gateway's other ports (the host's loopback, by
 //               hostLoopback) are refused by the page and never reach the
 //               relay; the relay refuses a name the host resolves
@@ -23,7 +24,8 @@
 //               sees no stream
 //   ca          netup put the root's CA bundle (/usr/share/certs/cert.pem,
 //               the pinned tree's 118 trusted roots) at /etc/ssl/cert.pem,
-//               byte for byte, and the page never asked for /certs/
+//               byte for byte, and the page never asked for /certs/. The
+//               complete system has them there from its build.
 //   clean       no page exception, no HTTP error, no request off the origin
 // With --internet it also fetches http://example.com/ through the relay
 // (`internet`), https://example.com/ with certificate verification
@@ -40,13 +42,16 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { guestOf } from "./guest_profile.mjs";
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const getFlag = (f) => { const i = process.argv.indexOf(f); return i > 0 ? process.argv[i + 1] : null; };
 const bundleRoot = path.resolve(getFlag("--bundle") ?? path.join(HERE, "out/release-candidate-interactive"));
 const internet = process.argv.includes("--internet");
+const GUEST = guestOf(bundleRoot);
 const outJson = path.resolve(getFlag("--out") ?? path.join(HERE, "out/p2/p2_net_browser_result.json"));
 const chromeBin = process.env.CHROME_BIN || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const deadline = Date.now() + Number(process.env.FBSD_NSH_TIMEOUT_MS ?? 300000);
+const deadline = Date.now() + Number(process.env.FBSD_NSH_TIMEOUT_MS ?? (GUEST.system ? 900000 : 300000));
 
 // The loopback server the guest reaches as net.test.local.
 const BIG = Buffer.alloc(5 * 1024 * 1024);
@@ -142,7 +147,7 @@ async function openPage(query) {
 		await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
 		await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
 	};
-	const line = async (s) => { await page.send("Input.insertText", { text: s }); await key("Enter", "Enter", 13); };
+	const line = async (s) => { if (s) await page.send("Input.insertText", { text: s }); await key("Enter", "Enter", 13); };
 	let seq = 0;
 	const run = async (cmd, ms = 60000) => {
 		const tag = `M${++seq}_`;
@@ -153,13 +158,13 @@ async function openPage(query) {
 	await page.send("Page.navigate", { url: `${origin}/nsh/${query}` });
 	const p = { page, ev, text, run, targetId };
 	p.boot = async () => {
-		await waitText(CON, /Enter full pathname of shell or RETURN/, 60000);
-		await key("Enter", "Enter", 13);
+		await waitText(CON, GUEST.ready, GUEST.bootMs);
+		await line(GUEST.start);
 		await waitText(CON, /\n#(?:\n\[\s*\d+\.\d+\] [^\n]*)*$/, 60000);
 	};
 	p.halt = async () => {
-		await line("kill -USR2 1");
-		await waitFor("halt status", async () => /exited: halt \(code 0\)/.test(await ev("document.body.innerText")), 60000);
+		await line(GUEST.halt);
+		await waitFor("halt status", async () => /exited: halt \(code 0\)/.test(await ev("document.body.innerText")), GUEST.haltMs);
 	};
 	p.close = async () => { page.close(); await browser.send("Target.closeTarget", { targetId }); };
 	pages.push(p);
@@ -196,9 +201,11 @@ try {
 	got.big = { rc: big.rc, ms: Date.now() - t0, md5: big.out.trim().split("\n").pop(), want: BIG_MD5 };
 	checks.big = big.rc === 0 && got.big.md5 === BIG_MD5;
 
-	const pkg = await a.run("fbsd-pkg install sed >/dev/null && [ -x /data/usr/local/bin/sed ] && echo PKG_OK", 120000);
-	got.pkg = { rc: pkg.rc, out: pkg.out.slice(-300) };
-	checks.pkg = /PKG_OK/.test(pkg.out);
+	if (!GUEST.system) {
+		const pkg = await a.run("fbsd-pkg install sed >/dev/null && [ -x /data/usr/local/bin/sed ] && echo PKG_OK", 120000);
+		got.pkg = { rc: pkg.rc, out: pkg.out.slice(-300) };
+		checks.pkg = /PKG_OK/.test(pkg.out);
+	}
 
 	const streamsAtLo = relay.stats.streams;
 	// The gateway's other ports are the host's loopback (hostLoopback): refused by the page.
@@ -231,10 +238,10 @@ try {
 		node_spelled: { data: nSpelled.data.length, err: nSpelled.err }, node_mapped: { hello: /HELLO-THROUGH-WISP/.test(nOk.data) }, table_mismatches: tableBad };
 	checks.loopback = lo.rc !== 0 && !got.loopback.gateway_hello && guestBlocked === 0 && nLo.data.length === 0 && nLo.err !== null && nSpelled.data.length === 0 && nSpelled.err !== null && got.loopback.node_mapped.hello && tableBad.length === 0;
 
-	const ca = await a.run(`n=0; while IFS= read -r l; do case "$l" in "-----BEGIN CERTIFICATE-----") n=$((n+1));; esac; done < /etc/ssl/cert.pem; echo "CERTS=$n"; sha256 -q /etc/ssl/cert.pem /usr/share/certs/cert.pem`);
+	const ca = await a.run(`n=0; while IFS= read -r l; do case "$l" in "-----BEGIN CERTIFICATE-----") n=$((n+1));; esac; done < /etc/ssl/cert.pem; echo "CERTS=$n"; sha256 -q /etc/ssl/cert.pem${GUEST.system ? "" : " /usr/share/certs/cert.pem"}`);
 	const caSums = ca.out.trim().split("\n").slice(-2);
 	got.ca = { certs: Number((ca.out.match(/\nCERTS=(\d+)/) ?? [])[1] ?? -1), sha256: caSums, cert_requests: certRequests };
-	checks.ca = got.ca.certs === 118 && caSums.length === 2 && /^[0-9a-f]{64}$/.test(caSums[0]) && caSums[0] === caSums[1] && certRequests.length === 0;
+	checks.ca = got.ca.certs === 118 && /^[0-9a-f]{64}$/.test(caSums.at(-1)) && (GUEST.system || caSums.length === 2 && caSums[0] === caSums[1]) && certRequests.length === 0;
 
 	const blockedMid = relay.stats.blocked;
 	const pv = await a.run("fetch -T 10 -q -o /dev/null http://192.168.1.1/");
@@ -282,13 +289,14 @@ got.page_exceptions = pageExceptions;
 got.http_errors = httpErrors;
 got.off_origin_requests = offOrigin;
 checks.clean = pageExceptions.length === 0 && httpErrors.length === 0 && offOrigin.length === 0;
-const names = ["name", "big", "pkg", "loopback", "ca", "private", "origin", "net0", "clean", ...(internet ? ["internet", "https", "https_badhost"] : [])];
+const names = ["name", "big", ...(GUEST.system ? [] : ["pkg"]), "loopback", "ca", "private", "origin", "net0", "clean", ...(internet ? ["internet", "https", "https_badhost"] : [])];
 for (const n of names) checks[n] = checks[n] === true;
 const report = {
 	test: "p2_net_browser",
 	date: new Date().toISOString(),
 	bundle: bundleRoot,
 	internet,
+	not_applicable: GUEST.system ? ["pkg"] : [],
 	checks,
 	got,
 	error,

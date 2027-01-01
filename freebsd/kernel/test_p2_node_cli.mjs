@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Almanack LLC
 //
-// The interactive bundle's Node entry point (bin/run_node.mjs --interactive),
+// The Node entry point (bin/run_node.mjs --interactive) of the interactive
+// bundle, or of the complete system's (--disk for --data; no pkg check, as
+// system/probe_node.mjs --pkg has that),
 // end to end, as a user runs it: every check boots it as a child process with
 // --input and reads its console.
 //
@@ -33,11 +35,14 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { guestOf } from "./guest_profile.mjs";
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const arg = (f) => { const i = process.argv.indexOf(f); return i > 0 ? process.argv[i + 1] : undefined; };
 const BUNDLE = path.resolve(arg("--bundle") ?? path.join(HERE, "out", "release-candidate-interactive"));
 const INTERNET = process.argv.includes("--internet");
 const OUT = arg("--out");
+const GUEST = guestOf(BUNDLE), DISK = GUEST.system ? "--disk" : "--data";
 const RUNNER = path.join(BUNDLE, "bin", "run_node.mjs");
 
 const work = mkdtempSync(path.join(os.tmpdir(), "fbsd-node-cli-"));
@@ -82,7 +87,9 @@ const PORT = server.address().port;
 
 const checks = {};
 const got = {};
-const halt = "{2}kill -USR2 1\\n";
+const halt = `{2}${GUEST.halt}\\n`;
+/** The disk was mounted, after a repair if it needed one. */
+const mounted = (r) => GUEST.system ? has(r, /^user@freebsd:~ \$ /m) && !has(r, /UNEXPECTED|ABORTING/) : has(r, /^dataup: \/dev\/wd0 on \/data$/m);
 
 // smoke
 {
@@ -93,22 +100,24 @@ const halt = "{2}kill -USR2 1\\n";
 
 // fresh, gateway, pkg
 {
-	const r = await run(["--interactive", "--data", IMG, "--timeout", "150", "--input",
+	const r = await run(["--interactive", DISK, IMG, "--timeout", "150", "--input",
 		"\\n{3}echo HOME=$HOME\\n" +
 		`{1}fetch -q -o ~/hello.txt http://10.0.2.2:${PORT}/hello; echo GW_RC=$?; echo GW_SHA=$(sha256 -q ~/hello.txt)\\n` +
-		"{2}fbsd-pkg install sed; echo PKG_RC=$?\\n" +
+		(GUEST.system ? "" : "{2}fbsd-pkg install sed; echo PKG_RC=$?\\n") +
 		"{8}echo first > ~/note.txt; sed s/first/SED_OK/ ~/note.txt\\n" + halt]);
 	got.fresh = { exit: r.code, home: line(r, "HOME") };
-	checks.fresh = r.code === 0 && has(r, /made .*data\.img \(from the bundle's template\)/) && !has(r, /dataup: made a file system/)
-		&& has(r, /^dataup: \/dev\/wd0 on \/data$/m) && line(r, "HOME") === "/data/home";
+	checks.fresh = r.code === 0 && has(r, /made .*data\.img \(from the bundle's (?:template|disk)\)/) && !has(r, /dataup: made a file system/)
+		&& mounted(r) && line(r, "HOME") === GUEST.home;
 	checks.gateway = line(r, "GW_RC") === "0" && line(r, "GW_SHA") === createHash("sha256").update(body).digest("hex");
-	checks.pkg = line(r, "PKG_RC") === "0" && has(r, /^SED_OK$/m);
-	got.pkg_rc = line(r, "PKG_RC");
+	if (!GUEST.system) {
+		checks.pkg = line(r, "PKG_RC") === "0" && has(r, /^SED_OK$/m);
+		got.pkg_rc = line(r, "PKG_RC");
+	}
 }
 
 // persist
 {
-	const r = await run(["--interactive", "--data", IMG, "--timeout", "100", "--input",
+	const r = await run(["--interactive", DISK, IMG, "--timeout", "100", "--input",
 		"\\n{3}sed s/first/PERSIST_OK/ ~/note.txt\\n" + halt]);
 	checks.persist = r.code === 0 && has(r, /^PERSIST_OK$/m);
 }
@@ -119,26 +128,29 @@ const halt = "{2}kill -USR2 1\\n";
 // (fsck_ffs -p) and mounts it with the earlier note and the churn's start
 // marker and files. Names are checked, not contents: file data may not be
 // written back yet (the guest's syncer runs seconds behind), only metadata
-// is written synchronously.
-const churn = (tag) => `\\n{2}rm -rf ~/w; mkdir -p ~/w; : > ~/w/started.${tag}; echo CHURN_START; i=0; while :; do echo $i > ~/w/f.$((i % 97)); mkdir -p ~/w/d.$((i % 13)); ` +
+// is written synchronously. The complete system's root has soft updates, which
+// write that later too: there the marker is fsynced, and the churn goes on
+// until the syncer has written some of its files.
+const CHURN_S = GUEST.system ? 50 : 0, KEEP = GUEST.system ? "fsync ~/w/started." : ": ";
+const churn = (tag) => `\\n{2}rm -rf ~/w; mkdir -p ~/w; : > ~/w/started.${tag}; ${KEEP}${tag}; echo CHURN_START; i=0; while :; do echo $i > ~/w/f.$((i % 97)); mkdir -p ~/w/d.$((i % 13)); ` +
 	"echo $i > ~/w/d.$((i % 13))/g; mv ~/w/f.$((i % 97)) ~/w/m.$((i % 31)); rm -f ~/w/m.$(((i+7) % 31)); " +
 	"[ $((i % 17)) = 0 ] && rm -rf ~/w/d.$((i % 13)); i=$((i+1)); done\\n";
-const afterStop = (tag) => run(["--interactive", "--data", IMG, "--no-net", "--timeout", "60", "--input",
+const afterStop = (tag) => run(["--interactive", DISK, IMG, "--no-net", "--timeout", "60", "--input",
 	`\\n{3}sed s/first/AFTER_STOP/ ~/note.txt; [ -e ~/w/started.${tag} ] && echo STARTED_KEPT; echo CHURN=$(echo ~/w/m.*)\\n` + halt]);
 const churnFiles = (r) => ((r.out.match(/^CHURN=(.*)$/m) ?? [])[1] ?? "").split(" ").filter((x) => /\/w\/m\.\d+$/.test(x)).length;
 {
-	const r1 = await run(["--interactive", "--data", IMG, "--no-net", "--timeout", "14", "--input", churn("t")]);
+	const r1 = await run(["--interactive", DISK, IMG, "--no-net", "--timeout", String(14 + CHURN_S), "--input", churn("t")]);
 	const r2 = await afterStop("t");
 	got.unclean = { stopped_exit: r1.code, stopped_reason: (r1.out.match(/reason=(\S+)/) ?? [])[1], started: has(r1, /^CHURN_START$/m), files: churnFiles(r2) };
 	checks.unclean = r1.code !== 0 && /timeout/.test(got.unclean.stopped_reason ?? "") && got.unclean.started
-		&& r2.code === 0 && has(r2, /^dataup: \/dev\/wd0 on \/data$/m) && has(r2, /^AFTER_STOP$/m) && has(r2, /^STARTED_KEPT$/m) && got.unclean.files > 0;
+		&& r2.code === 0 && mounted(r2) && has(r2, /^AFTER_STOP$/m) && has(r2, /^STARTED_KEPT$/m) && got.unclean.files > 0;
 }
 {
-	const r1 = await run(["--interactive", "--data", IMG, "--no-net", "--timeout", "120", "--input", churn("k")], { killOn: /^CHURN_START$/m, killAfterMs: 6000 });
+	const r1 = await run(["--interactive", DISK, IMG, "--no-net", "--timeout", "120", "--input", churn("k")], { killOn: /^CHURN_START$/m, killAfterMs: 6000 + CHURN_S * 1000 });
 	const r2 = await afterStop("k");
 	got.killed = { signal: r1.signal, marked: r1.marked, files: churnFiles(r2) };
 	checks.killed = r1.signal === "SIGKILL" && r1.marked
-		&& r2.code === 0 && has(r2, /^dataup: \/dev\/wd0 on \/data$/m) && has(r2, /^AFTER_STOP$/m) && has(r2, /^STARTED_KEPT$/m) && got.killed.files > 0;
+		&& r2.code === 0 && mounted(r2) && has(r2, /^AFTER_STOP$/m) && has(r2, /^STARTED_KEPT$/m) && got.killed.files > 0;
 }
 
 // no_net
@@ -148,7 +160,7 @@ const churnFiles = (r) => ((r.out.match(/^CHURN=(.*)$/m) ?? [])[1] ?? "").split(
 }
 
 if (INTERNET) {
-	const r = await run(["--interactive", "--data", IMG, "--timeout", "120", "--input",
+	const r = await run(["--interactive", DISK, IMG, "--timeout", "120", "--input",
 		"\\n{3}fetch -q -o ~/ex.html https://example.com/; echo HTTPS_RC=$?; echo HTTPS_SHA=$(sha256 -q ~/ex.html)\\n" +
 		"{5}fetch -q -o ~/bad.html https://wrong.host.badssl.com/; echo BAD_RC=$?\\n{5}" + halt]);
 	got.https_rc = line(r, "HTTPS_RC");
@@ -162,7 +174,7 @@ checks.clean = left.length === 0 && existsSync(IMG);
 got.left = left;
 
 const passed = Object.values(checks).every(Boolean);
-const report = { test: "p2-node-cli", bundle: BUNDLE, internet: INTERNET, checks, got, passed };
+const report = { test: "p2-node-cli", bundle: BUNDLE, internet: INTERNET, not_applicable: GUEST.system ? ["pkg"] : [], checks, got, passed };
 if (OUT) {
 	writeFileSync(path.resolve(OUT), JSON.stringify(report, null, 2) + "\n");
 	writeFileSync(path.resolve(`${OUT}.consoles.txt`), consoles.join("\n"));

@@ -114,7 +114,8 @@ makepy() {
   # buildenv refuses -j (Makefile.inc1).
   local j=(-j"$JOBS"); [ "$1" = buildenv ] && j=()
   mkdir -p "$OBJ"
-  ( cd "$SRC" && MAKEOBJDIRPREFIX="$OBJ" python3 -I tools/build/make.py "${tc[@]}" --no-clean \
+  # Xcode's clang finds the SDK by SDKROOT, which only /usr/bin/python3 sets by itself.
+  ( cd "$SRC" && SDKROOT="$(xcrun --show-sdk-path)" MAKEOBJDIRPREFIX="$OBJ" python3 -I tools/build/make.py "${tc[@]}" --no-clean \
       "${TARGET_FLAGS[@]}" ${j[@]+"${j[@]}"} SRCCONF="$HERE/src.conf" "$@" )
 }
 

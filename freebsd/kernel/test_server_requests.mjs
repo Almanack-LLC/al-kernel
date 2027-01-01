@@ -11,6 +11,8 @@
 //   spellings    2,000 spellings of one file's address, with more slashes or, for a
 //                file system that takes them, other capitals: only the file's own is
 //                served, so the server keeps nothing for the others
+//   disk         (the complete system) its disk is sent by ranges, the bytes of the
+//                file; no other name of it, no other method, nothing past its end
 //   alive        after all of them the same process serves the page
 //
 //   node test_server_requests.mjs --bundle DIR [--out FILE]
@@ -57,6 +59,25 @@ function request(port, target, { upgrade, reset = false }) {
 	});
 }
 
+/** The disk's own answers: what of them is wrong. */
+async function askDisk(port, { file, bytes }) {
+	const url = `http://127.0.0.1:${port}/${file}`, wrong = [], fd = fs.openSync(path.join(path.resolve(opt.bundle), file), "r");
+	const ask = async (what, want, to, init) => { const r = await fetch(to, init), body = Buffer.from(await r.arrayBuffer()); if (r.status !== want) wrong.push(`${what}: ${r.status}, not ${want}`); return { r, body }; };
+	for (const [start, end] of [[0, 4095], [1 << 20, (1 << 20) + 262143], [bytes - 100, bytes - 1]]) {
+		const { r, body } = await ask(`bytes ${start}-${end}`, 206, url, { headers: { range: `bytes=${start}-${end}` } });
+		const own = Buffer.alloc(end - start + 1);
+		fs.readSync(fd, own, 0, own.length, start);
+		if (!own.equals(body) || r.headers.get("content-range") !== `bytes ${start}-${end}/${bytes}`) wrong.push(`bytes ${start}-${end}: not the file's`);
+	}
+	fs.closeSync(fd);
+	const { r } = await ask("HEAD", 200, url, { method: "HEAD" });
+	if (r.headers.get("content-length") !== String(bytes)) wrong.push(`HEAD: ${r.headers.get("content-length")} bytes`);
+	await ask("past the end", 416, url, { headers: { range: `bytes=${bytes}-` } });
+	await ask("POST", 405, url, { method: "POST" });
+	for (const other of [url.toUpperCase().replace("HTTP", "http"), url.replace("/system/", "/system//"), url.replace(/[0-9a-f]{16}/, "0".repeat(16)), url.replace(".kwsparse", ".ufs"), `http://127.0.0.1:${port}/system/`]) await ask(other, 404, other);
+	return { ok: wrong.length === 0, wrong };
+}
+
 const report = { bundle: path.resolve(opt.bundle), cases: {}, passed: true };
 for (const [mode, args] of Object.entries({ net: [], no_net: ["--no-net"] })) {
 	let server = await start(args);
@@ -97,11 +118,13 @@ for (const [mode, args] of Object.entries({ net: [], no_net: ["--no-net"] })) {
 	}
 	const spellings = { ok: served === 200 && others === 0, file, served, others };
 	await check("the spellings");
+	const { system } = JSON.parse(fs.readFileSync(path.join(path.resolve(opt.bundle), "manifest.json"), "utf8"));
+	const disk = system ? await askDisk(server.port, system) : null;
 	const { pid } = server.child;
 	const page = await request(server.port, "/nsh/", { upgrade: false }), wisp = await request(server.port, "/wisp/", { upgrade: true });
 	const alive = { ok: page === 200 && wisp === (mode === "net" ? 403 : 404) && server.child.pid === pid && server.child.exitCode === null, page, wisp };
 	server.child.kill("SIGKILL");
-	for (const [name, r] of Object.entries({ targets, reset, spellings, alive })) {
+	for (const [name, r] of Object.entries({ targets, reset, spellings, ...(disk ? { disk } : {}), alive })) {
 		report.cases[`${mode}_${name}`] = r;
 		report.passed &&= r.ok;
 		console.log(r.ok ? "ok  " : "FAIL", `${mode}_${name}`, JSON.stringify({ ...r, ok: undefined }));

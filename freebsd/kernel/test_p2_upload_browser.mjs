@@ -4,8 +4,8 @@
 //
 // Host files into the guest, as unkernel's page has it (drop.ts, upload.ts):
 // the NSH page's Send files… and drops go to the guest's ~/Downloads.
-// Runs the interactive release bundle's bin/serve_browser.mjs in headless
-// Chromium (the data disk on, so ~ is /data/home) and checks:
+// Runs the bin/serve_browser.mjs of the interactive bundle (the data disk on, so
+// ~ is /data/home) or of the complete system's in headless Chromium, and checks:
 //   picker      Send files… with the browser's file chooser (CDP intercepts
 //               it): a 3 MiB file lands as ~/Downloads/big.bin, its md5 as
 //               sent
@@ -28,12 +28,15 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { guestOf } from "./guest_profile.mjs";
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const getFlag = (f) => { const i = process.argv.indexOf(f); return i > 0 ? process.argv[i + 1] : null; };
 const bundleRoot = path.resolve(getFlag("--bundle") ?? path.join(HERE, "out/release-candidate-interactive"));
+const GUEST = guestOf(bundleRoot);
 const outJson = path.resolve(getFlag("--out") ?? path.join(HERE, "out/p2/p2_upload_browser_result.json"));
 const chromeBin = process.env.CHROME_BIN || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const deadline = Date.now() + Number(process.env.FBSD_NSH_TIMEOUT_MS ?? 300000);
+const deadline = Date.now() + Number(process.env.FBSD_NSH_TIMEOUT_MS ?? (GUEST.system ? 900000 : 300000));
 
 const tmpDir = mkdtempSync(path.join(os.tmpdir(), "fbsd-p2-upload-"));
 const BIG = randomBytes(3 * 1024 * 1024);
@@ -119,7 +122,7 @@ async function openPage(query) {
 		await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
 		await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
 	};
-	const line = async (s) => { await page.send("Input.insertText", { text: s }); await key("Enter", "Enter", 13); };
+	const line = async (s) => { if (s) await page.send("Input.insertText", { text: s }); await key("Enter", "Enter", 13); };
 	let seq = 0;
 	const run = async (cmd, ms = 60000) => {
 		const tag = `M${++seq}_`;
@@ -130,13 +133,13 @@ async function openPage(query) {
 	await page.send("Page.navigate", { url: `${origin}/nsh/${query}` });
 	const p = { page, ev, text, run, targetId };
 	p.boot = async () => {
-		await waitText(CON, /Enter full pathname of shell or RETURN/, 60000);
-		await key("Enter", "Enter", 13);
+		await waitText(CON, GUEST.ready, GUEST.bootMs);
+		await line(GUEST.start);
 		await waitText(CON, /\n#(?:\n\[\s*\d+\.\d+\] [^\n]*)*$/, 60000);
 	};
 	p.halt = async () => {
-		await line("kill -USR2 1");
-		await waitFor("halt status", async () => /exited: halt \(code 0\)/.test(await ev("document.body.innerText")), 60000);
+		await line(GUEST.halt);
+		await waitFor("halt status", async () => /exited: halt \(code 0\)/.test(await ev("document.body.innerText")), GUEST.haltMs);
 	};
 	p.close = async () => { page.close(); await browser.send("Target.closeTarget", { targetId }); };
 	pages.push(p);

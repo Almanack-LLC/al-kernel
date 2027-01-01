@@ -4,28 +4,25 @@
 //
 // The NSH page with the complete system, used as a person would in headless
 // Chrome: terminals, a file sent in, a second page, a killed browser, a full
-// quota, Shut down, Export, Reset and Import. Development only.
+// quota, Shut down, Export, Reset and Import. The page, its server and all
+// else are those of a bundle of the complete system.
 //
-//   test_page_chrome.mjs --kernel kernel32.wasm --image IMAGE --sha256 HEX --app DIR --out report.json
+//   test_page_chrome.mjs --bundle DIR --out report.json
 
 import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 import { openChrome, sleep } from "../kernel/nsh_page_driver.mjs";
-import { checkImage, imageUrl, serve } from "./chrome.mjs";
-import { bootConf } from "./serve.mjs";
 
-const { values: o } = parseArgs({ options: { kernel: { type: "string" }, image: { type: "string" }, sha256: { type: "string" }, app: { type: "string" }, out: { type: "string" } } });
-const wasm = readFileSync(o.kernel), sha = (b) => createHash("sha256").update(b).digest("hex");
-await checkImage(o.image, o.sha256);
-const server = await serve({ wasm, images: { [imageUrl(o.sha256)]: o.image }, app: { dir: o.app, conf: bootConf(wasm, o.sha256) } });
+const { values: o } = parseArgs({ options: { bundle: { type: "string" }, out: { type: "string" } } });
+const sha = (b) => createHash("sha256").update(b).digest("hex");
+const { kernel, system } = JSON.parse(readFileSync(path.join(o.bundle, "manifest.json"), "utf8"));
 const dir = mkdtempSync(path.join(os.tmpdir(), "fbsd-system-page-"));
-const c = await openChrome({ origin: server.origin, profile: path.join(dir, "profile") });
+const c = await openChrome({ bundle: path.resolve(o.bundle), profile: path.join(dir, "profile") });
 
 const checks = [];
 let last = null;	// the page in use, for the report of a failure
@@ -48,7 +45,7 @@ const open = async (ready = prompt) => (last = await c.open("", async (p) => { l
 const said = (p, re, ms) => wait(String(re), async () => re.exec(await body(p)), ms);
 const shutdown = async (p) => { await press(p, "Shut down"); return said(p, /exited: [^\n]*/, 90000); };
 const quota = async (p, quotaSize) => {
-	await p.page.send("Storage.overrideQuotaForOrigin", { origin: server.origin, quotaSize });
+	await p.page.send("Storage.overrideQuotaForOrigin", { origin: c.origin, quotaSize });
 	await sleep(32000);	// Chrome goes by a cached estimate of the space left for up to 30 s
 };
 async function exported(p, name) {
@@ -77,12 +74,6 @@ const reloaded = async (p, act) => {
 const t0 = Date.now();
 let failure = null;
 try {
-	const ask = (to, headers) => new Promise((resolve, reject) => http.get({ host: "127.0.0.1", port: new URL(server.origin).port, path: to, headers }, (res) => { res.resume(); resolve(res.statusCode); }).on("error", reject));
-	const answers = [];
-	for (const to of ["/js/core/no-such-module.ts", "//[", "/nsh/facades", "/nsh/", "/kernel32.wasm"]) answers.push(await ask(to));
-	answers.push(await ask(imageUrl(o.sha256), { range: "bytes=0-4095" }));
-	check("the server outlives bad requests", answers.join() === "404,400,404,200,200,206", answers);
-
 	let a = await open();
 	let r = await a.run("id -un; pwd; stty size; tty");
 	check("console", /^user\n\/home\/user\n\d+ \d+\n\/dev\/console\n$/.test(r.out), r);
@@ -195,9 +186,8 @@ try {
 	console.log(await body(last).catch(() => ""), "\n", await last?.text().catch(() => ""));
 }
 await c.end();
-server.close();
 rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 const ok = !failure && checks.every((x) => x.ok);
-writeFileSync(o.out, JSON.stringify({ kernel_sha256: sha(wasm), image_sha256: o.sha256, seconds: Math.round((Date.now() - t0) / 1000), ok, failure, checks }, null, 2) + "\n");
+writeFileSync(o.out, JSON.stringify({ kernel_sha256: kernel.sha256, image_sha256: system.sha256, seconds: Math.round((Date.now() - t0) / 1000), ok, failure, checks }, null, 2) + "\n");
 console.log(ok ? `PASS ${checks.length}` : "FAIL");
 process.exit(ok ? 0 : 1);

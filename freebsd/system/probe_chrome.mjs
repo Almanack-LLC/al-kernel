@@ -2,29 +2,27 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Almanack LLC
 //
-// Run probe.mjs in headless Chrome. The page reads the image by ranges and
-// keeps what the guest writes in memory. Development only.
+// Run probe.mjs in headless Chrome, with the kernel, the disk and the scripts of
+// a bundle of the complete system, but in a page of its own (chrome.mjs). It
+// reads the disk by ranges and keeps what the guest writes in memory.
 //
-//   probe_chrome.mjs --kernel kernel32.wasm --image IMAGE --sha256 HEX
-//                    --out report.json [probe_node.mjs's other options]
+//   probe_chrome.mjs --bundle DIR --out report.json [probe.mjs's OPTIONS]
 //
-// IMAGE is the sparse one and SHA256 its hash (build.sh prints it); it names the URL.
 // With --pkg the page keeps the changes and is started twice: the package is
 // installed and run, then run again and removed.
 
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { checkImage, imageUrl, serve } from "./chrome.mjs";
+import { imageUrl, openBundle, serve } from "./chrome.mjs";
 import { OPTIONS, summary } from "./probe.mjs";
 
-const { values: o } = parseArgs({ options: { ...OPTIONS, kernel: { type: "string" }, image: { type: "string" }, sha256: { type: "string" }, out: { type: "string" } } });
-const wasm = readFileSync(o.kernel), url = imageUrl(o.sha256);
-await checkImage(o.image, o.sha256);
-const server = await serve({ wasm, images: { [url]: o.image } });
+const { values: o } = parseArgs({ options: { ...OPTIONS, bundle: { type: "string" }, out: { type: "string" } } });
+const b = await openBundle(o.bundle), url = imageUrl(b.sha256);
+const server = await serve({ ...b, images: { [url]: b.image } });
 const profile = mkdtempSync(path.join(os.tmpdir(), "fbsd-system-chrome-"));
 const start = (o) => server.run(`
 	const t0 = performance.now();
@@ -45,6 +43,6 @@ for (const again of o.pkg ? [false, true] : [o.again]) {
 }
 server.close();
 rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-const head = { kernel_sha256: createHash("sha256").update(wasm).digest("hex"), image: url, image_sha256: o.sha256 };
+const head = { kernel_sha256: createHash("sha256").update(b.wasm).digest("hex"), image: url, image_sha256: b.sha256 };
 writeFileSync(o.out, JSON.stringify(o.pkg ? { ...head, starts: reports } : { ...head, ...reports[0] }, null, 2) + "\n");
 process.exit(reports.every((r) => r.ok) ? 0 : 1);

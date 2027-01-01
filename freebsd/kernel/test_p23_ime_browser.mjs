@@ -20,11 +20,12 @@
 // method or a mobile keyboard; the report says so.
 
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { guestOf, testedOf } from "./guest_profile.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 function getFlag(flag) {
@@ -32,9 +33,10 @@ function getFlag(flag) {
 	return i > 0 && i + 1 < process.argv.length ? process.argv[i + 1] : undefined;
 }
 const bundleRoot = path.resolve(getFlag("--bundle") ?? path.join(HERE, "out/release-candidate-interactive"));
+const GUEST = guestOf(bundleRoot);
 const outJson = path.resolve(getFlag("--out") ?? path.join(HERE, "out/p2/p23_ime_browser_result.json"));
 const chromeBin = process.env.CHROME_BIN || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const deadline = Date.now() + Number(process.env.FBSD_NSH_TIMEOUT_MS ?? 60000);
+const deadline = Date.now() + Number(process.env.FBSD_NSH_TIMEOUT_MS ?? (GUEST.system ? 300000 : 60000));
 
 const tmpDir = mkdtempSync(path.join(os.tmpdir(), "fbsd-p23-ime-"));
 const httpErrors = [];
@@ -42,7 +44,6 @@ const { createBundleServer } = await import(pathToFileURL(path.join(bundleRoot, 
 const { server } = createBundleServer({ bundleRoot, onRequest: (r) => { if (r.status >= 400) httpErrors.push(r); } });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const targetUrl = `http://127.0.0.1:${server.address().port}/nsh/`;
-const sha = (p) => createHash("sha256").update(readFileSync(p)).digest("hex");
 
 const child = spawn(chromeBin, [
 	"--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
@@ -129,7 +130,8 @@ try {
 	const compose = async (steps) => { for (const s of steps) { await page.send("Input.imeSetComposition", { text: s, selectionStart: s.length, selectionEnd: s.length }); await sleep(40); } };
 	const promptCount = async () => ((await out()).match(/(?:^|\n)# /g) ?? []).length;
 
-	await waitFor("init prompt", async () => /Enter full pathname of shell or RETURN/.test(await out()));
+	await waitFor("the guest's start", async () => GUEST.ready.test((await out()).replace(/\r/g, "")));
+	if (GUEST.start) await type(GUEST.start);
 	await enter();
 	await waitFor("sh prompt", async () => (await promptCount()) >= 1);
 	const ua = await ev("navigator.userAgent");
@@ -175,7 +177,7 @@ try {
 	await waitFor("ASCII_OK", async () => /^ASCII_OK\r?$/m.test(await out()));
 
 	// 5. Clean poweroff.
-	await type('trap "" TERM; kill -TERM -1; wait; kill -USR2 1'); await enter();
+	await type(GUEST.system ? GUEST.halt : 'trap "" TERM; kill -TERM -1; wait; kill -USR2 1'); await enter();
 	const finalDom = await waitFor("exited: halt (code 0)", async () => { const t = await ev("document.body.innerText"); return t.includes("exited: halt (code 0)") ? t : null; });
 	const comp = await ev("window.__comp");
 	const guestOut = await out();
@@ -201,8 +203,7 @@ try {
 		scope: "CDP-synthesized IME composition on desktop headless Chromium; not a real OS IME or a mobile keyboard",
 		user_agent: ua,
 		bundle_root: bundleRoot,
-		kernel32_sha256: sha(path.join(bundleRoot, "kernel32.wasm")),
-		initrd_sha256: sha(path.join(bundleRoot, "initrd.tar")),
+		...testedOf(bundleRoot),
 		got: { canonical: a[1], canonical_chars: Number(a[2]), canonical_bytes: Number(a[3]), raw: b[1], cancelled: c[1] },
 		composition_events: comp,
 		dom_during_composition_tail: domDuringComposition.slice(-200),

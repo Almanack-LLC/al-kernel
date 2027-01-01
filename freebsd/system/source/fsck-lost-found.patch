@@ -1,0 +1,54 @@
+SPDX-License-Identifier: BSD-2-Clause
+Copyright (C) 2026 Almanack LLC
+
+fsck_ffs lost the lost+found directory it had just made. pass1() keeps the
+states of a cylinder group's inodes only up to the last one in use (with -p and
+soft updates in every group, else in all but the first). When none before that
+is free, allocino() takes the next one, whose state is not kept, and pass5()
+marks it free again. The kernel then gives it to another file, or panics
+("ffs_valloc: dup alloc"). The first group of our image has no free inode, so
+that happens to it more easily than to one of newfs. FreeBSD's main has the
+same code (2026-12-31).
+
+diff --git a/sbin/fsck_ffs/inode.c b/sbin/fsck_ffs/inode.c
+--- a/sbin/fsck_ffs/inode.c
++++ b/sbin/fsck_ffs/inode.c
+@@ -1405,6 +1405,7 @@ allocino(ino_t request, int type)
+ 	union dinode *dp;
+ 	struct bufarea *cgbp;
+ 	struct cg *cgp;
++	struct inostatlist *ilp;
+ 	int cg, anyino;
+ 
+ 	anyino = 0;
+@@ -1422,12 +1423,29 @@ retry:
+ 	cg = ino_to_cg(&sblock, ino);
+ 	cgbp = cglookup(cg);
+ 	cgp = cgbp->b_un.b_cg;
+-	if (!check_cgmagic(cg, cgbp)) {
++	/* The kernel clears the inodes from cg_initediblk on before it uses them. */
++	if (!check_cgmagic(cg, cgbp) || (sblock.fs_magic == FS_UFS2_MAGIC &&
++	    ino % sblock.fs_ipg >= cgp->cg_initediblk)) {
+ 		if (anyino == 0)
+ 			return (0);
+ 		request = (cg + 1) * sblock.fs_ipg;
+ 		goto retry;
+ 	}
++	/*
++	 * pass1() may have kept the states of a cylinder group only up to
++	 * its last inode in use. Extend them to this one, or pass5() would
++	 * mark it free.
++	 */
++	ilp = &inostathead[cg];
++	if (ino % sblock.fs_ipg >= ilp->il_numalloced) {
++		ilp->il_stat = reallocarray(ilp->il_stat,
++		    ino % sblock.fs_ipg + 1, sizeof(struct inostat));
++		if (ilp->il_stat == NULL)
++			errx(EEXIT, "cannot increase inoinfo");
++		while (ilp->il_numalloced <= ino % sblock.fs_ipg)
++			ilp->il_stat[ilp->il_numalloced++] =
++			    (struct inostat){ .ino_state = USTATE };
++	}
+ 	setbit(cg_inosused(cgp), ino % sblock.fs_ipg);
+ 	cgp->cg_cs.cs_nifree--;
+ 	switch (type & IFMT) {
