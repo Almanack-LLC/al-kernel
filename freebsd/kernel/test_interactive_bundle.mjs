@@ -40,6 +40,7 @@ const MANIFEST = path.join(HERE, "candidate_manifest_interactive.json");
 const WASM = evidence.KERNEL;
 const NSH_DIR = evidence.NSH_CANDIDATE;
 const OUT_JSON = path.join(OUT, "interactive_bundle_focused_test_result.json");
+mkdirSync(OUT, { recursive: true });	// a new clone has none
 
 function sha256Hex(buf) {
 	return createHash("sha256").update(buf).digest("hex");

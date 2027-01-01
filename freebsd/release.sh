@@ -20,17 +20,18 @@
 #                gate) into PIN.json. Artifacts are never pinned by this script.
 #   bundles      the minimal and the interactive bundle, each through release_gate.mjs
 #   test         kernel/run_battery.sh on both
-#   system       system/build.sh: the complete system, its disk and its inventory,
-#                which must be PIN.json's. Needs root, and Python 3.12.
+#   system       system/build.sh: the complete system, its disk, which must be
+#                PIN.json's, and its inventory. Needs root, and Python 3.12.
 #   system-bundle  the bundle of the complete system, through release_gate.mjs
 #   system-test  kernel/run_battery.sh --system on it; it needs the Internet
-#   evidence     copy the artifacts and reports to vendor/freebsd-release (or
-#                FBSD_EVIDENCE), where the tests look by default
+#   evidence     copy the artifacts and reports of the two small bundles to
+#                vendor/freebsd-release (or FBSD_EVIDENCE), where the tests look by
+#                default. Those of the complete system stay in FBSD_RELEASE_WORK.
 #
 # The kernel, the roots, the package set and the template must come out byte for
 # byte as PIN.json says. The reports name the directories they were made in, so
-# a new FBSD_RELEASE_WORK needs `pin` between app and bundles, and `all` stops at
-# bundles without it. In a new directory, in three steps:
+# a new FBSD_RELEASE_WORK needs `pin` between app and bundles (and after system),
+# and `all` stops at bundles without it. In a new directory, in three steps:
 #   release.sh fetch kernel kernel-gate root nsh app
 #   release.sh pin			# then review the diff of PIN.json and the reports it names
 #   release.sh bundles test
@@ -61,6 +62,7 @@ NODE="${FBSD_NODE:-$(command -v node || true)}"
 PY="${NSH_PY:-}"
 R="$W/reports"
 ROUT="$W/root/out/bootstrap"
+INVENTORY="$W/root/system/inventory/summary.json"
 UPSTREAM="$W/nsh/upstream"
 TEMPLATES="$W/spdx-license-list-data-3.29.0/template"
 export FBSD_SBOM_SCHEMA_DIR="$W/sbom-schemas" FBSD_SBOM_VALIDATOR_DIR="$W/sbom-validator"
@@ -124,7 +126,9 @@ EOP
   if [ ! -d "$W/nsh/cargo-home/registry/cache" ]; then
     rm -rf "$W/nsh/fetch-src"; mkdir -p "$W/nsh/fetch-src"
     tar -xzf "$W/nsh/inputs/$NSH_ARCHIVE_NAME.tar.gz" -C "$W/nsh/fetch-src"
-    (cd "$W/nsh/fetch-src/$NSH_ARCHIVE_NAME" && CARGO_HOME="$W/nsh/cargo-home" cargo fetch --locked)
+    # The toolchain's own cargo: one started by mise would put the crates into ~/.cargo.
+    f="$(rustup which cargo)"
+    (cd "$W/nsh/fetch-src/$NSH_ARCHIVE_NAME" && CARGO_HOME="$W/nsh/cargo-home" "$f" fetch --locked)
   fi
   # License texts: the upstream repositories upstream.tsv names, and SPDX's templates.
   mkdir -p "$UPSTREAM"
@@ -225,6 +229,7 @@ reports() {
   echo "nsh_web.build_provenance_sha256 $W/nsh/build/provenance.json"
   echo "nsh_web.gate_summary_sha256 $R/nsh/summary.json"
   echo "nsh_web.gate_files_tsv_sha256 $R/nsh/files.tsv"
+  [ ! -f "$INVENTORY" ] || echo "system.inventory_summary_sha256 $INVENTORY"
 }
 
 pin-reports() {
@@ -285,7 +290,6 @@ system-is-pinned() {
   python3 -I -c 'import json, sys; sys.exit("system" not in json.load(open(sys.argv[1])))' "$K/PIN.json" || die "PIN.json has no system: the complete system is not released yet"
   is_pinned "system disk" "$W/root/system/system.kwsparse" system.sparse_sha256
   is_pinned "system disk, whole" "$W/root/system/system.img" system.image_sha256
-  is_pinned "system inventory" "$W/root/system/inventory/summary.json" system.inventory_summary_sha256
 }
 
 system() {
@@ -330,7 +334,7 @@ keep-evidence() {
 
 [ "$(uname -sm)" = "Darwin arm64" ] || die "this builds on macOS on arm64"
 [ -n "$NODE" ] && [ -x "$NODE" ] || die "no node (set FBSD_NODE)"
-[ $# -gt 0 ] || { sed -n '5,36p' "$0" >&2; exit 2; }
+[ $# -gt 0 ] || { sed -n '5,38p' "$0" >&2; exit 2; }
 [ "$*" = all ] && set -- fetch kernel kernel-gate root nsh app bundles test
 for step in "$@"; do
   echo "=== $step"

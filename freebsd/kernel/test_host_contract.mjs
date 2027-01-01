@@ -19,7 +19,7 @@
 //      and observing the guest kernel actually open `"initrd"` via WASI
 //      `path_open` before printing `uname -s`/`-m` and halting cleanly.
 
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,6 +47,7 @@ const ROOT = path.resolve(HERE, "../..");
 const OUT = path.join(HERE, "out");
 const bundleDir = path.resolve(process.argv[2] ?? path.join(OUT, "release-candidate"));
 const outJson = path.join(OUT, "host_contract_test_result.json");
+mkdirSync(OUT, { recursive: true });	// a new clone has none
 
 const contractPath = path.join(bundleDir, "host_contract.json");
 const wasmPath = path.join(bundleDir, "kernel32.wasm");

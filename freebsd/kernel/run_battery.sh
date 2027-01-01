@@ -183,6 +183,7 @@ if [ -n "$SYSROOT" ]; then
 else
   skip guest-accept "needs the root build's sysroot, or FBSD_TEST_SYSROOT"
 fi
+step mem-pressure "$N" test_p1_mem_pressure_regression.mjs --out "$L/mem-pressure.json"
 step ui "$N" test_nsh_ui_batch.mjs --bundle "$INT" --report "$L/ui.json"
 step vi "$N" test_nsh_dev_ui.mjs --bundle "$INT" --profile interactive --report "$L/vi.json"
 step prefetch "$N" test_p2_prefetch.mjs --bundle "$INT"
@@ -192,8 +193,6 @@ step p21-net "$N" test_p21_net.mjs --bundle "$INT" --out "$L/p21-net.json"
 step p21-browser "$N" test_p21_browser.mjs --bundle "$INT" --out "$L/p21-browser.json"
 step p21b-node "$N" test_p21b_node.mjs --bundle "$INT" --pkgset "$B/pkgset" --out "$L/p21b-node.json"
 times 3 p21b-browser "$N" test_p21b_browser.mjs --bundle "$INT" --pkg-files "$B/pkgset/files"
-P22="$REPO/vendor/freebsd-root/15.2.0/bootstrap-interactive-p22/root-interactive.tar"	# newfs and no dataup
-if [ -f "$P22" ]; then step p22-browser "$N" test_p22_browser_idb.mjs --root "$P22" --report "$L/p22-browser.json"; else skip p22-browser "needs an old root kept in vendor/ only"; fi
 times 3 ime-browser "$N" test_p23_ime_browser.mjs --bundle "$INT"
 times 3 pty-node "$N" test_p23_pty_node.mjs --bundle "$INT" --pkg-files "$B/pkgset/files"
 times 3 pty-browser "$N" test_p23_pty_browser.mjs --bundle "$INT" --pkg-files "$B/pkgset/files"

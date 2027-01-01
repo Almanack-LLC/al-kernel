@@ -8,6 +8,8 @@
 // (CDP keyboard; terminal text read from the DOM), with its default data disk:
 //   first      a new browser: the page writes the bundle's template into
 //              the new disk, dataup mounts it (noatime, never formatting), HOME is /data/home, and the bar says /data is kept
+//   storage    the browser holds this disk's database and nothing of unkernel's
+//              disk (kwdisk, kwdata), in IndexedDB or OPFS
 //   install    fbsd-pkg installs sed and awk from the page's /pkg/, and
 //              they run; a file is written in HOME
 //   tab        a terminal tab's login shell has the same HOME and PATH
@@ -242,6 +244,13 @@ try {
 	const mnt = await a.run(CON, "/sbin/mount");
 	got.first.mount = (mnt.out.match(/^.* on \/data .*$/m) ?? [])[0];
 	checks.first = seeded && /noatime/.test(got.first.mount ?? "") && got.first.mounted && got.first.label === "/data is kept in this browser" && /HOME=\/data\/home:\/data\/home/.test(r.out);
+
+	got.storage = await a.ev(`(async () => {
+		const names = (await indexedDB.databases()).map((d) => d.name);
+		for await (const k of (await navigator.storage.getDirectory()).keys()) names.push("opfs/" + k);
+		return names;
+	})()`);
+	checks.storage = got.storage.includes("fbsd-disk:data-v1") && !got.storage.some((n) => /kwdisk|kwdata/.test(n));
 
 	const t0 = Date.now();
 	r = await a.run(CON, "fbsd-pkg install sed awk", 180000);
@@ -618,7 +627,7 @@ got.page_exceptions = pageExceptions;
 got.http_errors = httpErrors;
 got.off_origin_requests = offOrigin;
 checks.clean = pageExceptions.length === 0 && httpErrors.length === 0 && offOrigin.length === 0;
-const names = ["first", "install", "tab", "reload", "root", "locked", "killed", "killed_busy", "hidden", "reload_now", "back", "back_taken", "synced_reload", "slow_store", "quota", "frozen", "save_fails", "unsaved", "no_template", "halt_now", "export", "import", "off", "clean"];
+const names = ["first", "storage", "install", "tab", "reload", "root", "locked", "killed", "killed_busy", "hidden", "reload_now", "back", "back_taken", "synced_reload", "slow_store", "quota", "frozen", "save_fails", "unsaved", "no_template", "halt_now", "export", "import", "off", "clean"];
 for (const n of names) checks[n] = checks[n] === true;
 const report = {
 	test: "p2_data_browser",

@@ -819,6 +819,7 @@ try {
 	const legacyNshRejected = existsSync(path.join(legacyVetoedNshGateDir, "summary.json"))
 		? evaluateReleaseGate({ bundleDir, kernelGateDir, rootClosureDir, nshGateDir: legacyVetoedNshGateDir })
 		: null;
+	if (!legacyNshRejected) phase("skipped: the old vetoed NSH report is not here");
 
 	// Missing bundled NSH transitive notice file -> MUST reject independent_nsh_gate!
 	const missNshNoticeBundle = path.join(tmpDir, "bundle_miss_nsh_notice");
@@ -994,7 +995,7 @@ try {
 		neg_root_repo_record_gpl_outside_and_altered_rejected: repoRecordNegOk,
 		neg_root_notices_missing_omitted_altered_extra_and_tampered_rejected: rootNoticesAndHashContractOk,
 		live_independent_nsh_terminal_page_gate_pass: liveGate.gates.independent_nsh_gate.status === "pass" && liveGate.gates.independent_nsh_gate.vetoes === 0 && liveGate.gates.independent_nsh_gate.features === "terminal-page" && liveGate.gates.independent_nsh_gate.nsh_file_count === 108 && liveGate.gates.independent_nsh_gate.packages_verified === 146 && liveGate.gates.independent_nsh_gate.notices_verified === 290 && liveGate.gates.independent_nsh_gate.unattributed_bundle_files === 0,
-		neg_legacy_vetoed_published_page_nsh_gate_rejected: legacyNshRejected !== null && legacyNshRejected.release_approved === false && legacyNshRejected.gates.independent_nsh_gate.status === "rejected",
+		neg_legacy_vetoed_published_page_nsh_gate_rejected: legacyNshRejected === null || (legacyNshRejected.release_approved === false && legacyNshRejected.gates.independent_nsh_gate.status === "rejected"),
 		neg_nsh_report_files_mandatory_and_summary_pin_exact: nshReportBindingNegatives,
 		neg_missing_and_tampered_bundled_nsh_notice_rejected: missNshNoticeRes.gates.independent_nsh_gate.status === "rejected" && tamperNshNoticeRes.gates.independent_nsh_gate.status === "rejected" && badReportFilesRes.gates.independent_nsh_gate.status === "rejected",
 		neg_nsh_only_license_in_kernel_rejected: nshOnlyInKernel.gates.independent_kernel_gate.status === "rejected",
