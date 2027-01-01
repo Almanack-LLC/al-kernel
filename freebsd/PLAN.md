@@ -267,11 +267,13 @@ physical mobile/IME acceptance):
 
 ## Current implementation batch
 
-The current candidate is the kernel `ff14d95f…` (host contract 4.0.0, 26
-allowed imports) with the interactive root `96ad7bf7…` and the minimal root
-`PIN.json` names. The hashes elsewhere in this file date the measurement or
+The current candidate is the kernel `9bd47d24…` (26 allowed imports) with the
+complete FreeBSD system on a disk (`aeeb3530…`, host contract 4.1.0;
+[system/](system/build.sh)), or with the interactive root `96ad7bf7…` or the
+minimal root `PIN.json` names (host contract 4.0.0). The rest of this section is
+about those two small roots; [SUPPORT.md](SUPPORT.md) has both. The hashes elsewhere in this file date the measurement or
 decision they stand next to. `freebsd/release.sh` builds, audits and tests
-both bundles from pinned inputs.
+all three bundles from pinned inputs.
 
 P2 has the networking, package, persistent-disk and terminal-session paths
 (`REVIEW.md` sections 44–68). Terminal sessions are

@@ -1,0 +1,72 @@
+# Accepted test run of the complete system: every step of freebsd/kernel/run_battery.sh --system, 2027-01-01.
+#
+# commit is the source that was tested, in a new clone. changes is run_battery.sh's digest
+# of what the clone had beside it: PIN.json and the three candidate manifests, which the
+# commit that adds this record has too.
+# Hashes are sha256. bundle-* are the bundles' distribution_allowlist.json,
+# which lists the hash of every file in them. evidence is the SHA256SUMS of the
+# logs and JSON reports, kept in vendor/kernel-review/p1-2026-12-22/p3-step6-runs-115/system/.
+#
+# The first complete run of this source failed one step, pkg-node (47 passed, 1 failed):
+# a 91 MiB download from pkg.FreeBSD.org got less than a tenth in ten minutes, and pkg gave
+# up. The cause was not found; ten more downloads and this run had no such stall. Its logs
+# are in system-failed-1/ beside the evidence, the later downloads in pkg-stall/.
+commit 1ae2cfa8109748f22be4da254b4b995e62cfe82e
+changes 8109853c95c0f97d4059ba92e6042d3e0032d8d8fe65a877cf83a1b0f65d37b5
+host macOS 27.2.1 arm64 (Apple M4 VM), Node 24.24.0, Chrome 159.0.8154.113
+bundle-system 5c3f6a1e531d23e4270305678eaf29519ed7726b2f2673f076d5787bc2063019
+kernel 9bd47d2466d004dcd85c84edae47fcf89fc602c4ac640c3079da72b43d92cf33
+disk aeeb3530e15290bfead8a55452eac758ed024c555b4c97a5dd008b59a8a4743e
+disk-whole 8291f30a4641e7658662ffa488ea99effc70ae30e9d1d30ddc75f771a7a29393
+pin e5bd6da6cdc5e68835ec9fac3a4c627ae1dcd0e81819727c0d4357573fc5877a
+evidence 82f5fdec34c00b48cdfa91f3cd5a195b446a2392f16240159234555d104c9c8c
+
+gate pass 2s
+gate-refuses pass 60s
+contract pass 13s
+sparse pass 2s
+disk-errors pass 40s
+recovery-node-1 pass 467s
+recovery-node-2 pass 478s
+recovery-node-3 pass 502s
+recovery-node-4 pass 495s
+recovery-node-5 pass 510s
+recovery-chromium-1 pass 200s
+recovery-chromium-2 pass 195s
+smoke-node pass 14s
+smoke-browser pass 13s
+programs-node pass 19s
+programs-chrome pass 18s
+persist pass 157s
+page-1 pass 329s
+page-2 pass 329s
+page-3 pass 329s
+ctrlc-flood pass 22s
+raw-utf8 pass 15s
+server-requests pass 4s
+ime-browser-1 pass 16s
+ime-browser-2 pass 15s
+ime-browser-3 pass 16s
+tabs-browser-1 pass 29s
+tabs-browser-2 pass 29s
+tabs-browser-3 pass 29s
+net-browser-1 pass 26s
+net-browser-2 pass 25s
+net-browser-3 pass 25s
+cache-browser-1 pass 24s
+cache-browser-2 pass 24s
+cache-browser-3 pass 24s
+upload-browser-1 pass 14s
+upload-browser-2 pass 15s
+upload-browser-3 pass 14s
+node-cli-1 pass 263s
+node-cli-2 pass 262s
+node-cli-3 pass 261s
+node-quit-1 pass 350s
+node-quit-2 pass 350s
+node-quit-3 pass 353s
+node-cli-internet pass 290s
+net-browser-internet pass 27s
+pkg-node pass 468s
+pkg-chrome pass 470s
+48 passed, 0 failed, 0 skipped

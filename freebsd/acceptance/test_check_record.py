@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("check_record", os.path.join(HERE, "check_record.py"))
 cr = importlib.util.module_from_spec(spec); spec.loader.exec_module(cr)
 DOC = open(os.path.join(HERE, "..", "SUPPORT.md"), encoding="utf-8").read()
-REC = "acceptance/" + re.search(r"\(acceptance/([\w.-]+\.txt)\)", DOC).group(1)
+REC, SYS = ("acceptance/" + re.search(rf"\(acceptance/({file})\)", DOC).group(1) for file, *_ in cr.RUNS)
 failed = 0
 
 
@@ -58,6 +58,11 @@ case("another root in SUPPORT.md", "SUPPORT.md", lambda t: re.sub(r"(\| Interact
 case("no kernel in SUPPORT.md", "SUPPORT.md", lambda t: re.sub(r"^\| Kernel \|.*\n", "", t, flags=re.M), "Kernel")
 case("another count in SUPPORT.md", "SUPPORT.md", lambda t: re.sub(r"\d+ steps passed", "7 steps passed", t), "does not say")
 case("no record in SUPPORT.md", "SUPPORT.md", lambda t: t.replace(REC, "acceptance/x"), "names no record")
+case("the system: a step left out, the count too", SYS, body(lambda b: count(re.sub(r"pkg-node pass \d+s\n", "", b), -1)), "pkg-node is missing")
+case("the system: a failed step", SYS, body(lambda b: re.sub(r"\npersist pass", "\npersist FAIL exit=1", b)), "not a passed step")
+case("the system: another disk in SUPPORT.md", "SUPPORT.md", lambda t: re.sub(r"(\| System disk \| `)[0-9a-f]", r"\1f", t), "System disk")
+case("the system: no record in SUPPORT.md", "SUPPORT.md", lambda t: t.replace(SYS, "acceptance/x"), "no record for steps-system.txt")
+case("the system: no disk in its record", SYS, lambda t: re.sub(r"^disk .*\n", "", t, flags=re.M), "no valid disk")
 case("an empty step list", "acceptance/steps.txt", lambda t: "# none\n", "steps.txt is empty")
 print(f"{failed} failures")
 sys.exit(bool(failed))

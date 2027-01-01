@@ -15,8 +15,8 @@
   },
   "kernel": {
     "file": "out/kernel32.wasm",
-    "bytes": 3397406,
-    "sha256": "ff14d95f9efbae2afb072204b27a23314eb7058fc1f1327b573fb4b1517b43c0",
+    "bytes": 3397468,
+    "sha256": "9bd47d2466d004dcd85c84edae47fcf89fc602c4ac640c3079da72b43d92cf33",
     "memory_index": "i32",
     "allowed_imports": [
       "env.memory",

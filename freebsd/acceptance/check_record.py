@@ -2,18 +2,27 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Almanack LLC
 #
-# Whether SUPPORT.md and the accepted run it names agree, and the run is
-# complete: every step of steps.txt passed, once, and no other. It cannot tell
-# whether the run took place; the record's evidence hash is for that.
+# Whether SUPPORT.md and the two accepted runs it names agree, and the runs are
+# complete: every step of steps.txt (the small bundles) or steps-system.txt (the
+# complete system, whose record's name ends in -system) passed, once, and no
+# other. It cannot tell whether a run took place; its evidence hash is for that.
 #
 #   python3 -I freebsd/acceptance/check_record.py [DIR]     DIR: freebsd/
 
 import json, os, re, sys
 
-HASHES = ["kernel", "root-minimal", "root-interactive", "disk-template"]
-KEYS = {"commit": 40, "changes": 64, "bundle-minimal": 64, "bundle-interactive": 64, "pin": 64, "evidence": 64, **{k: 64 for k in HASHES}}
-ROWS = {"Source": "commit", "Kernel": "kernel", "Minimal root": "root-minimal", "Interactive root": "root-interactive",
-        "Data disk template": "disk-template"}
+COMMON = {"commit": 40, "changes": 64, "pin": 64, "evidence": 64, "kernel": 64}
+# For each run: its record's name in SUPPORT.md, its list of steps, the hashes
+# its record has, SUPPORT.md's rows, and where PIN.json has those artifacts.
+RUNS = [
+    (r"\d{4}-\d\d-\d\d(?:-\d+)?\.txt", "steps.txt", ["bundle-minimal", "bundle-interactive", "root-minimal", "root-interactive", "disk-template"],
+     {"Source": "commit", "Kernel": "kernel", "Minimal root": "root-minimal", "Interactive root": "root-interactive", "Data disk template": "disk-template"},
+     {"kernel": ("kernel_gate", "derivation", "derived_sha256"), "root-minimal": ("root_gate", "minimal", "initrd_sha256"),
+      "root-interactive": ("root_gate", "interactive", "initrd_sha256"), "disk-template": ("data_disk", "template_gz_sha256")}),
+    (r"\d{4}-\d\d-\d\d(?:-\d+)?-system\.txt", "steps-system.txt", ["bundle-system", "disk", "disk-whole"],
+     {"Source": "commit", "Kernel": "kernel", "System disk": "disk"},
+     {"kernel": ("kernel_gate", "derivation", "derived_sha256"), "disk": ("system", "sparse_sha256"), "disk-whole": ("system", "image_sha256")}),
+]
 
 
 def read(*path):
@@ -23,14 +32,22 @@ def read(*path):
 
 def check(top):
     """(errors, notes)"""
+    bad, notes = [], []
+    for run in RUNS:
+        b, n = check_run(top, *run)
+        bad += b; notes += n
+    return bad, notes
+
+
+def check_run(top, file, steps, hashes, ROWS, pins):
     doc = read(top, "SUPPORT.md")
-    m = re.search(r"\(acceptance/(\d{4}-\d\d-\d\d[\w-]*\.txt)\)", doc)
+    m = re.search(rf"\(acceptance/({file})\)", doc)
     if not m:
-        return ["SUPPORT.md names no record"], []
+        return [f"SUPPORT.md names no record for {steps}"], []
     name, bad, notes = m.group(1), [], []
     head, _, body = read(top, "acceptance", name).partition("\n\n")
     rec = dict(l.split(" ", 1) for l in head.split("\n") if l and not l.startswith("#") and " " in l)
-    bad += [f"{name}: no valid {k}" for k, n in KEYS.items() if not re.fullmatch(f"[0-9a-f]{{{n}}}", rec.get(k, ""))]
+    bad += [f"{name}: no valid {k}" for k, n in {**COMMON, **{h: 64 for h in hashes}}.items() if not re.fullmatch(f"[0-9a-f]{{{n}}}", rec.get(k, ""))]
     if not rec.get("host"):
         bad.append(f"{name}: no host")
 
@@ -38,7 +55,7 @@ def check(top):
     bad += [f"{row}: SUPPORT.md has {rows.get(row)}, {name} {rec.get(key)}" for row, key in ROWS.items()
             if row not in rows or not rec.get(key, "").startswith(rows[row])]
 
-    want = [l for l in read(top, "acceptance", "steps.txt").split("\n") if l and not l.startswith("#")]
+    want = [l for l in read(top, "acceptance", steps).split("\n") if l and not l.startswith("#")]
     lines = body.strip("\n").split("\n")
     passed = []
     for l in lines[:-1]:
@@ -46,9 +63,9 @@ def check(top):
         if s: passed.append(s.group(1))
         else: bad.append(f"{name}: not a passed step: {l!r}")
     if not want or len(set(want)) != len(want):
-        bad.append("steps.txt is empty or names a step twice")
+        bad.append(f"{steps} is empty or names a step twice")
     bad += [f"{name}: {s} is missing" for s in want if s not in passed]
-    bad += [f"{name}: {s} is not in steps.txt" for s in dict.fromkeys(passed) if s not in want]
+    bad += [f"{name}: {s} is not in {steps}" for s in dict.fromkeys(passed) if s not in want]
     bad += [f"{name}: {s} is there twice" for s in dict.fromkeys(passed) if passed.count(s) > 1]
     if lines[-1] != f"{len(want)} passed, 0 failed, 0 skipped":
         bad.append(f"{name}: the last line is {lines[-1]!r}, not {len(want)} passed, 0 failed, 0 skipped")
@@ -56,9 +73,12 @@ def check(top):
         bad.append(f"SUPPORT.md does not say that {len(want)} steps passed")
 
     pin = json.loads(read(top, "kernel", "PIN.json"))
-    now = [pin["kernel_gate"]["derivation"]["derived_sha256"], pin["root_gate"]["minimal"]["initrd_sha256"],
-           pin["root_gate"]["interactive"]["initrd_sha256"], pin["data_disk"]["template_gz_sha256"]]
-    notes += [f"note: PIN.json has another {k} than the accepted run: {v}" for k, v in zip(HASHES, now) if rec.get(k) != v]
+    for k, path in pins.items():
+        v = pin
+        for key in path:
+            v = v.get(key, {})
+        if rec.get(k) != v:
+            notes.append(f"note: PIN.json has another {k} than {name}: {v or 'none'}")
     return bad, notes
 
 

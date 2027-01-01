@@ -34,6 +34,7 @@ recovery-hang
 recovery-chromium-1
 recovery-chromium-2
 guest-accept
+mem-pressure
 ui
 vi
 prefetch
@@ -45,7 +46,6 @@ p21b-node
 p21b-browser-1
 p21b-browser-2
 p21b-browser-3
-p22-browser
 ime-browser-1
 ime-browser-2
 ime-browser-3

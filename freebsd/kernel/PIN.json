@@ -53,14 +53,14 @@
     "note": "Commit timestamp of pinned stass/freebsd-src-wasm 6fb6d50 (2026-12-03 20:08:00 -0800)"
   },
   "kernel_gate": {
-    "kernel64_sha256": "952b151d1a80b77976e90f75ac7011d3c778c0c830fb97ecfde27634aa90a162",
-    "kernel32_sha256": "8b2a73dc912a00759f821c735c492a3d2d75c14d6703d6d33b01612d2b50dedb",
-    "gate_summary_sha256": "0bdd3f8ee2b4253f0af4e2e9fbc2b3a61983d6b739adc6233c9a32d43e7fe553",
+    "kernel64_sha256": "79caee7360fffa160ec6738374467e938d6ed44b9d5b626e92b152a51831def2",
+    "kernel32_sha256": "c1ff63c1300922bc6e1413ea03b096d86135d47b05391b6289265e2492fc0f40",
+    "gate_summary_sha256": "e4b424f7a39fdc9306fdfa8867d441fdfa245dfc227dc9e47fc55a447e35a910",
     "derivation": {
       "schema": "kernel-derivation/1",
-      "derived_sha256": "ff14d95f9efbae2afb072204b27a23314eb7058fc1f1327b573fb4b1517b43c0",
-      "derived_bytes": 3397406,
-      "summary_sha256": "7326c3999ffd01a4ae6e7b91d2042f8292b2d36d1bca6d9522268934d4d1d7cd",
+      "derived_sha256": "9bd47d2466d004dcd85c84edae47fcf89fc602c4ac640c3079da72b43d92cf33",
+      "derived_bytes": 3397468,
+      "summary_sha256": "0cdc9cfe547f451e5b7879acf5bdd5e928513a5b395d75988286e6764c0dd05d",
       "tool": "wasi_sdk_34.llvm_objcopy_sha256",
       "flags": [
         "--strip-debug"
@@ -69,7 +69,7 @@
   },
   "pkgset": {
     "comment": "fbsd-pkg's package set (freebsd/root/build.sh pkgset), shipped at pkg/ in the interactive bundle: its closure summary.json (release_gate.mjs gate 8).",
-    "gate_summary_sha256": "61ca80a9d2ddf9884ad6120b30d9741ab04b4d90d5a5bcde106f84fbc7a2c7f7"
+    "gate_summary_sha256": "745e96dd7ae2e7379003acee3a29a8bc16da3bb322a10106446cb270bdcd49a7"
   },
   "data_disk": {
     "comment": "The data disk template (freebsd/root/build.sh datadisk: makefs of freebsd/root/datadisk.spec, 64 MiB UFS2, every inode block marked initialized by freebsd/root/datadisk-inodes.py), shipped at disk/kwdata-ufs.img.gz in the interactive bundle; the page writes it into a new, empty disk store.",
@@ -80,11 +80,11 @@
   "root_gate": {
     "minimal": {
       "initrd_sha256": "00deff6cdbd0e6622aa3261f8cdef31daaea62b808eb7f5381c46909c405a6f1",
-      "gate_summary_sha256": "26d80f4a8781cfcef1a40ce6e6ba833cebc24177df4eefbab7ae94ab2cd9d0cc"
+      "gate_summary_sha256": "8fe103b35957768496c009aa1174522d64739c4913242366224da47ed49c1056"
     },
     "interactive": {
       "initrd_sha256": "96ad7bf7c855b6488bc9aa6b3725a45743d143bdaf07bbbd32ae409004fc6a4e",
-      "gate_summary_sha256": "e6d463ec8aed989fc49509d3679742330f632e74072c768df39980a47cc62f3e"
+      "gate_summary_sha256": "c7e76039ed5dc5563eefd3b40c5afb5701f8af2aec860ba488d61d5da5198dd4"
     }
   },
   "nsh_web": {
@@ -95,8 +95,8 @@
     "cargo_lock_sha256": "7727806ca4b7068fa8762efe2b30a6e4bde9986e142aee5b8ae6e138138eb031",
     "patch_file": "../nsh-license/patches/0001-web-terminal-page.patch",
     "patch_sha256": "bcfe24dbdda05e0771df2c2157b2b049566707edef330178e1c3cd767b8c756b",
-    "build_provenance_sha256": "49fa140c5f43d9085ba5583ae51ae713c04dd5debf50c622c8c1e38c7411c47d",
-    "cli_sha256": "9d3a709d6c44e0f27c5aa6ce169a4b6c6ab06d6c51079de2e7858ae54cafe5c6",
+    "build_provenance_sha256": "33a9b1afc1f72c06f61f880adff6b1756db2f226818c1e831daed3e08b4acab6",
+    "cli_sha256": "bc8726829f5bb2442b9627ddabaeaba2fae1b0ee09b21efeeb4a89f1ddc846a3",
     "nsh_browser_wasm_sha256": "9fa21afb4d802a06dc4d710c11198defb6fb48c1580741cf9e911284e5e43079",
     "nsh_runtime_js_sha256": "a122fbd27531044ce91722187527219182510d2291cf19355202d1ac5734e95d",
     "shipped_nsh_wasm_sha256": "a305d0613773ce5e2bbdb54f2dff779cc99bb5c9e2aba11b6ec6e34850d44513",
@@ -104,8 +104,8 @@
     "browser_loader_file_count": 30,
     "browser_loader_tree_sha256": "2c9cbe40aab0fc6e783eb18867ec39c4298a05b04fc313fcbfe865b0756be311",
     "package_file_count": 108,
-    "gate_summary_sha256": "a8440b233667c37046505ad6519deb932eee15660c71534aa28ba70b2d9a1cb8",
-    "gate_files_tsv_sha256": "dcf2d86bc9ff72c2a6fc77970d450be7d94f472dca9cb318063e1441baadfc29"
+    "gate_summary_sha256": "7b40ee63c57a98c9311bc60f1c7312d098db4ee5d8de2b6be477621a894b11b7",
+    "gate_files_tsv_sha256": "eae706b0b5cec9ad8ecd7f45cdf36ab1ba72ebc3070f6e62ed0ddf8f7949df37"
   },
   "sbom_schemas": {
     "validator": {
@@ -140,5 +140,11 @@
       "url": "https://raw.githubusercontent.com/CycloneDX/specification/1.5/schema/jsf-0.82.schema.json",
       "sha256": "8bae002c25e723db7ee1f26afde680ae1a2b1a8f6b4b4b0fd65dc3becb090aae"
     }
+  },
+  "system": {
+    "comment": "The complete system (freebsd/system/build.sh): its disk as shipped, the same disk whole, and the report of inventory.py on it.",
+    "sparse_sha256": "aeeb3530e15290bfead8a55452eac758ed024c555b4c97a5dd008b59a8a4743e",
+    "image_sha256": "8291f30a4641e7658662ffa488ea99effc70ae30e9d1d30ddc75f771a7a29393",
+    "inventory_summary_sha256": "e69a444fed0aa57c4d4950052b703a3c9c47b8e6e5265db2963f59d96c304333"
   }
 }
